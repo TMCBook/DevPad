@@ -1,0 +1,9 @@
+torch>=2.4
+transformers>=4.46
+accelerate>=1.0
+sentencepiece      # tokenizer used by the small TrOCR checkpoints
+protobuf
+jiwer>=3
+pillow>=10
+datasets>=3        # only for train.py --hf
+pytest>=8
