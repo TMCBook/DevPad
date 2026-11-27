@@ -29,6 +29,9 @@ def parse_args(argv=None):
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--manifest", nargs="+", type=Path, help="CSV manifest(s) with image,text,writer")
     source.add_argument("--hf", help="Hugging Face dataset with train/validation splits of image,text")
+    p.add_argument("--add-manifest", nargs="+", type=Path, default=[],
+                   help="extra training lines (e.g. synthetic code mixed with --hf); not affected by --limit")
+    p.add_argument("--add-val-manifest", nargs="+", type=Path, default=[], help="extra validation lines")
     p.add_argument("--model", default=ocr.DEFAULT_MODEL, help="starting checkpoint (name or folder)")
     p.add_argument("--out", type=Path, default=Path("outputs/trocr"))
     p.add_argument("--epochs", type=float, default=5)
@@ -73,6 +76,9 @@ def main(argv=None):
             train = train[:args.limit]
         if args.eval_limit and not args.overfit:
             val, test = val[:args.eval_limit], test[:args.eval_limit]
+    if not args.overfit:
+        train = train + [s for m in args.add_manifest for s in read_manifest(m)]
+        val = val + [s for m in args.add_val_manifest for s in read_manifest(m)]
     if not train or not val:
         raise SystemExit("Training and validation data must both be non-empty")
     print(f"lines: train={len(train)} validation={len(val)} test={len(test)}")

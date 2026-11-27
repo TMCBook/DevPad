@@ -36,7 +36,16 @@ writing per image.
 ```
 python prepare_data.py iam     path/to/IAM          data/iam/manifest.csv
 python prepare_data.py strokes path/to/json_folder  data/team/manifest.csv
-python synth_data.py --text-dir path/to/code --fonts-dir path/to/fonts --out data/synth --count 20000
+python fetch_fonts.py                                             # handwriting-style Google Fonts
+python synth_data.py --fonts-dir data/fonts/train   --out data/code_train --count 8000 --seed 1   # generated code
+python synth_data.py --fonts-dir data/fonts/heldout --out data/code_test  --count 500  --seed 3   # unseen styles
+```
+No handwriting samples of your own are needed: real handwriting comes from IAM, and code comes from `code_lines.py`
+drawn in handwriting-style fonts. Mix them with
+`train.py --hf Teklia/IAM-line --add-manifest data/code_train/manifest.csv`. (`--text-dir` renders your own files instead.)
+
+A score on `code_test` measures unseen **fonts**, not real handwritten code. Treat it as an approximation.
+
 ```
 Stroke files use the API's stroke format, one handwritten line per file:
 ```json
@@ -75,9 +84,18 @@ A pipeline trial on a CPU (100 IAM test lines, greedy decoding):
 | Starting model | 5.3% | 13.6% | 42% |
 | After 1 epoch on 160 IAM lines (learning rate 3e-5) | 7.7% | 18.4% | 29% |
 
-A small run made it **worse**. Always compare with the baseline on the same lines. Real gains are expected from data the
-model hasn't seen, mainly code (synthetic lines from `synth_data.py`). There is no real handwritten-code test set yet,
-so accuracy on handwritten code can't be measured until someone writes a few dozen lines to score against.
+A small run on IAM alone made it **worse**. Always compare with the baseline on the same lines.
+
+Mixing IAM with synthetic code helped a lot (CPU run: 120 IAM + 240 synthetic code lines, 2 epochs, learning rate 1e-5):
+
+| Test set | Starting model: CER / exact | After: CER / exact |
+|---|---|---|
+| Synthetic code in 2 unseen fonts (80 lines) | 26.7% / 2.5% | **3.7% / 67.5%** |
+| IAM test lines (100) | 5.3% / 42% | 5.0% / 40% |
+
+Read the code score carefully: the test lines are drawn with fonts, and come from the **same generator** as the training
+lines (unseen styles, familiar vocabulary and line shapes). Real handwritten code will score worse, and can't be measured
+until someone writes a few dozen lines to score against.
 
 To run on a free GPU, open `colab_train.ipynb` in Google Colab.
 

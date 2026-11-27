@@ -6,15 +6,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from augment import augment                                     # noqa: E402
+from code_lines import generate_lines                           # noqa: E402
 from data import Sample, encode_label, load_image, read_manifest, split_by_writer, write_manifest  # noqa: E402
 from prepare_data import prepare_iam, prepare_strokes           # noqa: E402
 from render_strokes import MAX_WIDTH, strokes_to_image          # noqa: E402
-from synth_data import collect_lines, generate                  # noqa: E402
+from synth_data import collect_lines, generate, missing_glyphs  # noqa: E402
 
 
 def stroke(*points, tool="pen", width=2.0):
@@ -120,6 +121,13 @@ def test_prepare_strokes_skips_unlabeled(tmp_path):
     assert read_manifest(manifest)[0].text == "print(x)"
 
 
+def test_generated_code_lines_are_short_printable_and_repeatable():
+    lines = generate_lines(400, seed=3)
+    assert lines == generate_lines(400, seed=3) != generate_lines(400, seed=4)
+    assert all(0 < len(x) <= 48 and x.isascii() and x.isprintable() for x in lines)
+    assert set("{}[]()=:;_<>\"#") <= set("".join(lines))
+
+
 def test_synthetic_lines(tmp_path):
     fonts = [p for p in (Path("C:/Windows/Fonts/segoepr.ttf"), Path("C:/Windows/Fonts/arial.ttf"),
                          Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")) if p.is_file()]
@@ -132,3 +140,6 @@ def test_synthetic_lines(tmp_path):
     assert collect_lines(text) == ["total = total + value"]
     assert generate(text, font_dir, tmp_path / "synth", count=3) == 3
     assert all(s.writer.startswith("font:") for s in read_manifest(tmp_path / "synth" / "manifest.csv"))
+    assert generate(None, font_dir, tmp_path / "code", count=5) > 0     # generated code, no text files
+    font = ImageFont.truetype(str(fonts[0]), 48)
+    assert missing_glyphs(font, "abc{}") == set() and missing_glyphs(font, "\U000f0000") == {"\U000f0000"}
