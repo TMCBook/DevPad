@@ -36,6 +36,11 @@ Current goal: a **team demo / class project** (works for a handful of people; sp
 | Before deploying | Test on Postgres first (Supabase database): done |
 | Feature order | Typed-note editing, then free placement, then images/attachments, then search and offline sync |
 | `ios-integration` | Draft PR for the frontend developer; merge only after a successful Xcode build |
+| App platform (2026-12-02) | **Swift only** (SwiftUI + PencilKit, `demo/`). The Flutter version in the older spec is dropped |
+| Visualizer (2026-12-02) | **Keep it**: the Python Tutor-style step-through view is part of the app (`visualizer/`) |
+| Handwriting (2026-12-02) | A **dropdown** in the app to pick the recognizer: Apple (built in), ML Kit, MyScript, or the DevPad model (`ml/`). Ours is less accurate for now, so it is not the default |
+| Where code runs | **Open.** Proposed: on the iPad (Pyodide), with the server runner as a fallback |
+| Blocks share variables? | **Open.** Proposed: shared within a page (like Jupyter), with a Restart button |
 | Xcode builds | The frontend developer builds and fixes the Swift |
 
 ## Next steps, in order
