@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from page_to_code import indent_levels, split_lines, strokes_to_code  # noqa: E402
+from page_to_code import indent_levels, split_lines, strokes_to_code, tidy  # noqa: E402
 from serve import make_handler                                      # noqa: E402
 
 LETTER = 20        # letter height, in page units
@@ -69,6 +69,19 @@ def test_strokes_are_grouped_into_lines_top_to_bottom():
         assert xs == sorted(xs)                         # left to right
 
 
+def test_short_and_tall_letters_stay_on_one_line():
+    # Like joined-up writing: short letters (height 8) and tall ones (height 24) share a baseline, so their middles
+    # are 8 apart. Lines are 60 apart.
+    strokes = []
+    for row in range(4):
+        baseline = 100 + row * 60
+        for i in range(12):
+            height = 24 if i % 3 == 0 else 8
+            strokes.append(letter(30 + i * 10, baseline - height / 2, height=height, tag=row))
+    lines = split_lines(strokes)
+    assert [{s["tag"] for s in line} for line in lines] == [{0}, {1}, {2}, {3}]
+
+
 def test_dots_and_commas_join_the_nearest_line():
     strokes = write_page([(0, "abc"), (0, "def")])
     strokes += [dot(200, 50 + 9, tag=0), dot(60, 50 + LINE_GAP - 14, tag=1)]   # a comma low on line 0, an i-dot on 1
@@ -108,6 +121,17 @@ def test_strokes_to_code_builds_indented_code():
     assert result["code"] == ("def f(n):\n    if n == 0:\n        return 1\n    return n * f(n - 1)\nprint(f(5))")
     assert [line["indent"] for line in result["lines"]] == [0, 1, 2, 1, 0]
     assert strokes_to_code([], fake_reader) == {"code": "", "lines": []}
+
+
+@pytest.mark.parametrize("read, tidied", [
+    ("def total ( nums ) :", "def total(nums):"),
+    ("print (total ( [3 , 1,4] ) )", "print(total([3, 1, 4]))"),
+    ("x = a [ 0 ] . upper ( )", "x = a[0].upper()"),
+    ("  for n in nums :  ", "for n in nums:"),
+    ("return s", "return s"),
+])
+def test_tidy_removes_spaced_out_punctuation(read, tidied):
+    assert tidy(read) == tidied
 
 
 @pytest.fixture
