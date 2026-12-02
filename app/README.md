@@ -23,7 +23,21 @@ The first run on a device downloads Python (about 10 MB, needs internet). If Pyt
 server instead. The server only runs code when it has `RUNNER_ENABLED=1`, and that runner isn't a sandbox, so keep it
 off on a public server.
 
-## Run it in Chrome (Windows is fine)
+## Try it on this computer: one command
+From the repo root:
+
+```
+.\start-app.cmd
+```
+
+It starts the backend (with a local database and code running on), the handwriting model if `ml/.venv` exists, and
+opens the app in Chrome, signed in as a local test user. Press `q` in that window to stop everything. Add
+`-NoHandwriting` to skip the handwriting model. The backend's output is in `app/.local/backend.log`.
+
+Needs Flutter and the backend's Python environment (`backend/.venv`); the script says what's missing. Your notebooks
+are kept in `app/.local/devpad.db` (not in git) between runs.
+
+## Run it in Chrome against another backend
 Needs Flutter (`flutter doctor` should show Chrome).
 
 ```
