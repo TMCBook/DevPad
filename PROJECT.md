@@ -39,8 +39,8 @@ Current goal: a **team demo / class project** (works for a handful of people; sp
 | App platform (2026-12-02) | **Swift only** (SwiftUI + PencilKit, `demo/`). The Flutter version in the older spec is dropped |
 | Visualizer (2026-12-02) | **Keep it**: the Python Tutor-style step-through view is part of the app (`visualizer/`) |
 | Handwriting (2026-12-02) | A **dropdown** in the app to pick the recognizer: Apple (built in), ML Kit, MyScript, or the DevPad model (`ml/`). Ours is less accurate for now, so it is not the default |
-| Where code runs | **Open.** Proposed: on the iPad (Pyodide), with the server runner as a fallback |
-| Blocks share variables? | **Open.** Proposed: shared within a page (like Jupyter), with a Restart button |
+| Where code runs (2026-12-02) | **On the iPad** (Pyodide in a web view), so it works offline and no server runs students' code. The server runner (`POST /run`) stays as a fallback |
+| Blocks share variables (2026-12-02) | **Yes, within a page** (like Jupyter): a block sees variables from blocks run before it on the same page. A **Restart** button clears them |
 | Xcode builds | The frontend developer builds and fixes the Swift |
 
 ## Next steps, in order
