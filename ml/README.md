@@ -106,8 +106,9 @@ To run on a free GPU, open `colab_train.ipynb` in Google Colab.
 
 ## Reading a whole page of code
 The model reads one line. `page_to_code.py` handles the rest:
-1. **Split into lines:** strokes whose middles are at about the same height form a line. Small marks (dots, commas,
-   dashes) are added to the nearest line afterwards, so they can't start a line of their own.
+1. **Split into lines:** strokes are sorted by the height of their middles, and a jump of more than half a tall
+   letter's height starts a new line (so short and tall letters in joined-up writing stay together). Small marks
+   (dots, commas, dashes) are added to the nearest line afterwards, so they can't start a line of their own.
 2. **Read each line** with the model.
 3. **Indentation:** line starts close together (within about one letter height) count as the same level, and a line
    is never more than one level deeper than the one above it. Each level becomes four spaces.
@@ -119,8 +120,24 @@ python serve.py --model outputs/run1/best        # listens on http://127.0.0.1:8
 Then start the backend with `RECOGNIZER_URL=http://127.0.0.1:8800` and call
 `POST .../cells/{cell_id}/recognize`. Keep the service private: it has no sign-in, so only the backend should reach it.
 
-`tests/test_page_to_code.py` checks the line splitting, the indentation and the service with a fake model (no torch).
-It has not yet been tried with the real model on real handwritten pages.
+`tests/test_page_to_code.py` checks the line splitting, the indentation, the punctuation cleanup and the service
+with a fake model (no torch).
+
+### First whole-page results (2026-12-02)
+A 6-line program (a function with a loop) was drawn as pen strokes with three single-stroke Hershey fonts (print,
+joined-up script, cursive) and read by the base `microsoft/trocr-small-handwritten` on a CPU. These are font strokes,
+not real handwriting, so treat them as a first check.
+
+| | Print | Script | Cursive |
+|---|---|---|---|
+| Lines found | 6 / 6 | 6 / 6 | 6 / 6 |
+| Indentation right | 6 / 6 | 6 / 6 | 6 / 6 |
+| Lines read exactly | 3 / 6 | 2 / 6 | 2 / 6 |
+
+Splitting and indentation work. The characters are the weak part: the base model has never seen code, so it reads
+`=` as `-`, `+` as `t`, and loses `[` `]`. It also spaces out punctuation (`total ( nums ) :`), which `tidy()` in
+`page_to_code.py` undoes. Next: fine-tune on code (`train.py` with the synthetic code lines) and serve that model with
+`serve.py --model outputs/<run>/best`, then measure on pages written by hand in the playground (`visualizer/`).
 
 ## Limits
 - The line splitter expects roughly horizontal lines with some space between them. Lines that touch or slope
