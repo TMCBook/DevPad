@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevPad Visualizer</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #dedcd6;
+    --accent: #2f6fde; --next: #d6453d; --ran: #3a9a5b; --cell: #fbfaf7; --box: #eef3fc; --error: #fdecea;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #18181a; --panel: #222226; --ink: #ececee; --muted: #9a9aa2; --line: #3a3a40;
+            --accent: #6d9cf0; --next: #f0736b; --ran: #5cc282; --cell: #2a2a2f; --box: #23304a; --error: #3d2222; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0 auto 0 0; font-weight: 600; }
+  button { font: inherit; white-space: nowrap; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(400px, 1.4fr); gap: 16px; padding: 16px; height: calc(100vh - 53px); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; padding: 10px 14px 6px; font-weight: 600; }
+  textarea { flex: 1; border: 0; resize: none; padding: 12px 14px; font: 14px/1.5 var(--mono); background: var(--panel); color: var(--ink); outline: none; tab-size: 4; }
+  #code-view { flex: 1; overflow: auto; font: 14px/1.6 var(--mono); padding: 8px 0; }
+  .code-line { display: grid; grid-template-columns: 26px 36px 1fr; white-space: pre; }
+  .code-line .mark { text-align: center; font-weight: 700; }
+  .code-line .num { color: var(--muted); text-align: right; padding-right: 12px; user-select: none; }
+  .code-line.next { background: color-mix(in srgb, var(--next) 12%, transparent); }
+  .code-line.next .mark { color: var(--next); }
+  .code-line.ran .mark { color: var(--ran); }
+  .code-line.error-line { background: var(--error); }
+  .controls { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .controls .row { display: flex; gap: 6px; align-items: center; }
+  .controls input[type=range] { flex: 1; accent-color: var(--accent); }
+  #step-label { color: var(--muted); font-size: 13px; min-width: 120px; text-align: right; }
+  .legend { font-size: 12px; color: var(--muted); display: flex; gap: 14px; }
+  .legend b.ran { color: var(--ran); } .legend b.next { color: var(--next); }
+  #status { font-size: 13px; padding: 8px 10px; border-radius: 8px; display: none; }
+  #status.error { display: block; background: var(--error); }
+  #status.info { display: block; background: var(--box); }
+  pre#stdout { margin: 0; padding: 8px 14px 12px; font: 13px/1.45 var(--mono); max-height: 140px; overflow: auto; white-space: pre-wrap; }
+  .right { position: relative; }
+  #state { flex: 1; overflow: auto; position: relative; }
+  #state-inner { position: relative; display: grid; grid-template-columns: max-content 1fr; gap: 48px; padding: 8px 14px 24px; min-width: max-content; }
+  .col-title { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .frame { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; min-width: 170px; background: var(--cell); }
+  .frame.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .frame .title { font-size: 12px; font-weight: 600; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+  .frame table { border-collapse: collapse; width: 100%; }
+  .frame td { padding: 3px 10px; font: 13px var(--mono); }
+  .frame td.name { text-align: right; color: var(--muted); }
+  .frame td.val { border-left: 1px solid var(--line); min-width: 60px; }
+  .frame tr.ret td.name { color: var(--next); }
+  .empty { color: var(--muted); font-style: italic; font-size: 12px; padding: 4px 10px; }
+  .heap-row { display: flex; gap: 40px; align-items: flex-start; margin-bottom: 18px; }
+  .obj { display: inline-flex; flex-direction: column; font: 13px var(--mono); }
+  .obj .kind { font: 11px -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--muted); margin-bottom: 2px; }
+  .obj .body { background: var(--box); border: 1px solid var(--line); border-radius: 6px; }
+  .obj.changed .body { border-color: var(--accent); }
+  .seq { display: flex; }
+  .seq .item { padding: 2px 10px 4px; border-left: 1px solid var(--line); text-align: center; min-width: 34px; }
+  .seq .item:first-child { border-left: 0; }
+  .seq .idx { font-size: 10px; color: var(--muted); display: block; }
+  .obj table { border-collapse: collapse; }
+  .obj td { padding: 3px 10px; border-top: 1px solid var(--line); }
+  .obj tr:first-child td { border-top: 0; }
+  .obj td + td { border-left: 1px solid var(--line); }
+  .obj .plain { padding: 4px 10px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+  .prim-str { color: var(--ran); }
+  svg#arrows { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  svg#arrows path { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: .85; }
+  select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  .panel-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px 0; }
+  .panel-head h2 { padding: 0; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button { padding: 4px 10px; font-size: 13px; }
+  .tabs button[aria-selected="true"] { background: var(--box); border-color: var(--accent); }
+  #pad { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  #pad[hidden] { display: none; }
+  .pad-tools { display: flex; gap: 6px; align-items: center; padding: 8px 14px; }
+  .pad-tools .spacer { flex: 1; }
+  #pad .hint { font-size: 12px; color: var(--muted); padding: 0 14px 8px; }
+  #pad .note { margin: 0 14px 8px; }
+  #canvas { flex: 1; width: 100%; min-height: 0; touch-action: none; cursor: crosshair; background: var(--panel); border-top: 1px solid var(--line); }
+  .note { margin: 8px 14px 0; padding: 8px 10px; border-radius: 8px; background: var(--box); font-size: 13px; }
+  .note.error { background: var(--error); }
+  #blocks-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .blocks-tools { display: flex; gap: 6px; align-items: center; padding: 8px 14px; flex-wrap: wrap; }
+  .blocks-tools .hint { font-size: 12px; color: var(--muted); }
+  #blocks { flex: 1; overflow: auto; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .block { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--cell); }
+  .block-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); }
+  .block-head .spacer { flex: 1; }
+  .block-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .ran-badge { font-size: 11px; color: var(--ran); border: 1px solid var(--ran); border-radius: 999px; padding: 0 6px; }
+  .block-head button { padding: 3px 10px; font-size: 13px; }
+  .block textarea { width: 100%; display: block; border: 0; resize: vertical; padding: 8px 12px; font: 14px/1.5 var(--mono); background: var(--panel); color: var(--ink); outline: none; tab-size: 4; }
+  body.embed header .edit-only, body.embed .edit-only, body.embed #blocks-view, body.embed #pad { display: none !important; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; height: auto; } .panel { min-height: 320px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>DevPad Visualizer</h1>
+  <select id="run-where" class="edit-only" aria-label="Where code runs">
+    <option value="server">Run on this computer</option>
+    <option value="browser">Run in the browser (Pyodide)</option>
+  </select>
+  <button id="edit-btn" class="edit-only" hidden>‹ Back to blocks</button>
+</header>
+<main>
+  <section class="panel">
+    <div class="panel-head">
+      <div class="tabs edit-only" id="tabs" role="tablist">
+        <button data-tab="write" role="tab">✍ Write</button>
+        <button data-tab="type" role="tab">⌨ Type</button>
+      </div>
+      <h2 id="code-title">Python code</h2>
+    </div>
+    <div id="pad" hidden>
+      <div class="pad-tools">
+        <button id="undo-btn" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="clear-btn">Clear</button>
+        <span class="spacer"></span>
+        <button id="read-btn" class="primary">Read handwriting →</button>
+      </div>
+      <div class="hint">One line of code per ruled line. Indent by starting further right.</div>
+      <div id="pad-note" class="note error" hidden></div>
+      <canvas id="canvas"></canvas>
+    </div>
+    <div id="type-note" class="note" hidden></div>
+    <div id="blocks-view">
+      <div class="blocks-tools">
+        <button id="add-block">+ Add block</button>
+        <button id="restart-btn" title="Forget every variable, as if no block had run">Restart</button>
+        <span id="session-info" class="hint"></span>
+      </div>
+      <div id="blocks"></div>
+    </div>
+    <div id="code-view" hidden></div>
+    <div class="controls" id="controls" hidden>
+      <div class="row">
+        <button id="first" title="First step">«</button>
+        <button id="prev" title="Back (←)">‹ Back</button>
+        <input type="range" id="slider" min="0" value="0" aria-label="Step">
+        <button id="next" title="Forward (→)">Forward ›</button>
+        <button id="last" title="Last step">»</button>
+        <span id="step-label"></span>
+      </div>
+      <div class="legend"><span><b class="ran">➜</b> line that just ran</span><span><b class="next">➜</b> next line to run</span></div>
+      <div id="status"></div>
+    </div>
+    <h2>Printed output</h2>
+    <pre id="stdout"></pre>
+  </section>
+  <section class="panel right">
+    <h2>Frames and objects</h2>
+    <div id="state">
+      <div id="state-inner">
+        <div><div class="col-title">Frames</div><div id="frames"></div></div>
+        <div><div class="col-title">Objects</div><div id="heap"></div></div>
+      </div>
+      <svg id="arrows"><defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--accent);stroke:none"/></marker></defs></svg>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+// Plays back a trace from backend/app/runner (format described in tracer.py).
+// Embedding (e.g. an iPad web view): open index.html?embed=1 and call DevPadVisualizer.showTrace(trace).
+const $ = (id) => document.getElementById(id);
+let trace = null, index = 0;
+
+function esc(text) {
+  return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function valueHtml(v) {
+  if (!v) return "";
+  if (v.kind === "ref") return `<span class="dot" data-ref="${v.id}"></span>`;
+  const cls = /^['"]/.test(v.repr) ? "prim-str" : "";
+  return `<span class="${cls}">${esc(v.repr)}</span>`;
+}
+
+function pairsTable(pairs, nameIsValue) {
+  if (!pairs.length) return `<div class="empty">empty</div>`;
+  return `<table>${pairs.map(([k, v]) =>
+    `<tr><td class="name">${nameIsValue ? valueHtml(k) : esc(k)}</td><td class="val">${valueHtml(v)}</td></tr>`).join("")}</table>`;
+}
+
+function objectHtml(id, obj, changed) {
+  let kind, body;
+  const more = obj.more ? `<div class="plain empty">… ${obj.more} more</div>` : "";
+  switch (obj.type) {
+    case "list": case "tuple": case "set": case "frozenset":
+      kind = obj.type;
+      body = obj.items.length
+        ? `<div class="seq">${obj.items.map((v, i) =>
+            `<div class="item">${obj.type === "list" || obj.type === "tuple" ? `<span class="idx">${i}</span>` : ""}${valueHtml(v)}</div>`).join("")}</div>${more}`
+        : `<div class="plain empty">empty</div>`;
+      break;
+    case "dict":
+      kind = "dict"; body = pairsTable(obj.entries, true) + more; break;
+    case "instance":
+      kind = `${esc(obj.class)} instance`; body = pairsTable(obj.attrs); break;
+    case "class":
+      kind = `${esc(obj.name)} class`; body = pairsTable(obj.attrs); break;
+    case "function":
+      kind = "function"; body = `<div class="plain">${esc(obj.name)}(${esc(obj.params.join(", "))})</div>`; break;
+    case "module":
+      kind = "module"; body = `<div class="plain">${esc(obj.name)}</div>`; break;
+    default:
+      kind = esc(obj.class || "object"); body = `<div class="plain">${esc(obj.repr || "")}</div>`;
+  }
+  return `<div class="obj${changed ? " changed" : ""}" data-obj="${id}"><div class="kind">${kind}</div><div class="body">${body}</div></div>`;
+}
+
+function refsIn(obj) {
+  const out = [];
+  const add = (v) => { if (v && v.kind === "ref") out.push(String(v.id)); };
+  (obj.items || []).forEach(add);
+  (obj.entries || []).forEach(([k, v]) => { add(k); add(v); });
+  (obj.attrs || []).forEach(([, v]) => add(v));
+  return out;
+}
+
+// Python Tutor-style layout: every variable that points at a new object starts a row, and the objects reachable
+// from it continue that row to the right (so a linked list reads left to right).
+function layoutRows(step, rootValues) {
+  const placed = new Set(), rows = [];
+  for (const v of rootValues) {
+    if (!v || v.kind !== "ref" || placed.has(String(v.id))) continue;
+    const row = [], stack = [String(v.id)];
+    while (stack.length) {
+      const id = stack.shift();
+      if (placed.has(id) || !step.heap[id]) continue;
+      placed.add(id); row.push(id);
+      stack.unshift(...refsIn(step.heap[id]).filter((r) => !placed.has(r)));
+    }
+    if (row.length) rows.push(row);
+  }
+  return rows;
+}
+
+// A trace can step into code from an earlier block (a function defined there), so the code shown follows the step.
+let shownBlock = null;
+
+function blockLabel(key) {
+  return (trace.blocks && trace.blocks[key] && trace.blocks[key].label) || "This block";
+}
+
+function renderCode(key) {
+  shownBlock = key;
+  const source = trace.blocks && trace.blocks[key] ? trace.blocks[key].code : trace.code;
+  const lines = source.split("\n");
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  $("code-view").innerHTML = lines.map((text, i) =>
+    `<div class="code-line" data-line="${i + 1}"><span class="mark"></span><span class="num">${i + 1}</span><span>${esc(text) || " "}</span></div>`
+  ).join("");
+  $("code-title").textContent = key === trace.block || !trace.block
+    ? `${blockLabel(key)}: step through it`
+    : `${blockLabel(key)} (called from ${blockLabel(trace.block)})`;
+}
+
+function render() {
+  const steps = trace.steps, total = steps.length;
+  const step = steps[index];
+  const atEnd = index === total - 1;
+  const key = step ? (step.block || trace.block) : ((trace.error && trace.error.block) || trace.block);
+  if (key !== shownBlock) renderCode(key);
+
+  // Code arrows (the previous step's arrow only if it was in the same block).
+  document.querySelectorAll(".code-line").forEach((el) => { el.className = "code-line"; el.querySelector(".mark").textContent = ""; });
+  const mark = (line, cls) => {
+    const el = document.querySelector(`.code-line[data-line="${line}"]`);
+    if (el) { el.classList.add(cls); el.querySelector(".mark").textContent = "➜"; }
+  };
+  if (step) {
+    if (index > 0 && (steps[index - 1].block || trace.block) === key) mark(steps[index - 1].line, "ran");
+    if (step.event === "line") mark(step.line, "next"); else mark(step.line, "ran");
+    const current = document.querySelector(".code-line.next, .code-line.ran");
+    if (current) current.scrollIntoView({ block: "nearest" });
+  }
+  if (atEnd && trace.error && trace.error.line && (trace.error.block || trace.block) === key) {
+    const el = document.querySelector(`.code-line[data-line="${trace.error.line}"]`);
+    if (el) el.classList.add("error-line");
+  }
+
+  // Controls and status.
+  $("slider").max = Math.max(0, total - 1); $("slider").value = index;
+  $("first").disabled = $("prev").disabled = index === 0;
+  $("next").disabled = $("last").disabled = index >= total - 1;
+  $("step-label").textContent = total ? `Step ${index + 1} of ${total}` : "No steps";
+  const status = $("status");
+  status.className = ""; status.textContent = "";
+  if (trace.error && (atEnd || !total)) {
+    status.className = "error";
+    const where = trace.error.block && trace.error.block !== trace.block ? ` in ${blockLabel(trace.error.block)}` : "";
+    status.textContent = `${trace.error.type}: ${trace.error.message}${trace.error.line ? ` (line ${trace.error.line}${where})` : ""}`;
+  } else if (step && step.event === "exception") {
+    status.className = "error"; status.textContent = step.exception;
+  } else if (step && step.event === "call") {
+    status.className = "info"; status.textContent = `Calling ${step.stack[step.stack.length - 1].name}()`;
+  } else if (step && step.event === "return") {
+    status.className = "info";
+    status.textContent = step.stack.length ? `Returning from ${step.stack[step.stack.length - 1].name}()` : "Program finished";
+  }
+  $("stdout").textContent = step ? step.stdout : trace.stdout;
+
+  // Frames.
+  if (!step) { $("frames").innerHTML = ""; $("heap").innerHTML = ""; drawArrows(); return; }
+  let frames = `<div class="frame${step.stack.length ? "" : " current"}"><div class="title">Global frame</div>${pairsTable(step.globals)}</div>`;
+  step.stack.forEach((f, i) => {
+    const rows = f.vars.map(([k, v]) => `<tr><td class="name">${esc(k)}</td><td class="val">${valueHtml(v)}</td></tr>`);
+    if (f.return) rows.push(`<tr class="ret"><td class="name">Return value</td><td class="val">${valueHtml(f.return)}</td></tr>`);
+    frames += `<div class="frame${i === step.stack.length - 1 ? " current" : ""}"><div class="title">${esc(f.name)}</div>${
+      rows.length ? `<table>${rows.join("")}</table>` : `<div class="empty">no variables</div>`}</div>`;
+  });
+  $("frames").innerHTML = frames;
+
+  // Objects: everything reachable from a variable or return value.
+  const roots = step.globals.map(([, v]) => v);
+  step.stack.forEach((f) => { f.vars.forEach(([, v]) => roots.push(v)); if (f.return) roots.push(f.return); });
+  const prev = index > 0 ? steps[index - 1].heap : null;
+  $("heap").innerHTML = layoutRows(step, roots).map((row) =>
+    `<div class="heap-row">${row.map((id) => objectHtml(id, step.heap[id],
+      prev && JSON.stringify(prev[id]) !== JSON.stringify(step.heap[id]))).join("")}</div>`).join("") ||
+    `<div class="empty">no objects yet</div>`;
+  drawArrows();
+}
+
+function drawArrows() {
+  const svg = $("arrows"), box = $("state-inner");
+  svg.querySelectorAll("path.arrow").forEach((p) => p.remove());
+  const origin = box.getBoundingClientRect();
+  svg.setAttribute("width", box.scrollWidth); svg.setAttribute("height", box.scrollHeight);
+  for (const dot of box.querySelectorAll(".dot[data-ref]")) {
+    const target = box.querySelector(`.obj[data-obj="${dot.dataset.ref}"] .body`);
+    if (!target) continue;
+    const a = dot.getBoundingClientRect(), b = target.getBoundingClientRect();
+    const x1 = a.left + a.width / 2 - origin.left, y1 = a.top + a.height / 2 - origin.top;
+    let x2 = b.left - origin.left, y2 = b.top + Math.min(14, b.height / 2) - origin.top;
+    let d;
+    if (x2 > x1 + 20) {
+      const bend = Math.max(30, (x2 - x1) / 2);
+      d = `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2 - 2},${y2}`;
+    } else {   // target is to the left or straight below: come in from above
+      x2 = b.left + Math.min(20, b.width / 2) - origin.left; y2 = b.top - origin.top;
+      d = `M${x1},${y1} C${x1 + 40},${y1 - 40} ${x2},${y2 - 50} ${x2},${y2 - 2}`;
+    }
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("class", "arrow"); path.setAttribute("d", d); path.setAttribute("marker-end", "url(#head)");
+    svg.appendChild(path);
+  }
+}
+
+function go(i) {
+  if (!trace) return;
+  index = Math.max(0, Math.min(trace.steps.length - 1, i));
+  render();
+}
+
+// ---------- modes: write (canvas), type (editor), view (stepping through a trace) ----------
+let tab = localStorage.getItem("devpad-tab") || "type";
+
+function setMode(mode) {
+  const viewing = mode === "view";
+  $("pad").hidden = viewing || tab !== "write";
+  $("blocks-view").hidden = viewing || tab !== "type";
+  $("type-note").hidden = viewing || tab !== "type" || !$("type-note").textContent;
+  $("tabs").hidden = viewing;
+  $("code-view").hidden = !viewing;
+  $("controls").hidden = !viewing;
+  $("edit-btn").hidden = !viewing;
+  if (!viewing) $("code-title").textContent = tab === "write" ? "Write your code" : "Code blocks";
+  document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  if (!viewing && tab === "write") resizeCanvas();
+}
+
+function selectTab(name) {
+  tab = name;
+  localStorage.setItem("devpad-tab", name);
+  setMode("edit");
+}
+
+function showTrace(t) {
+  trace = t; index = 0; shownBlock = null;
+  setMode("view");
+  render();
+}
+
+function showEditor() {
+  trace = null;
+  $("frames").innerHTML = $("heap").innerHTML = "";
+  $("stdout").textContent = "";
+  setMode("edit");
+  drawArrows();
+}
+
+// ---------- running: on this computer (serve.py) or in the browser (Pyodide in a worker) ----------
+const BROWSER_TIMEOUT_MS = 5000;
+let worker = null, workerReady = null, nextRunId = 1;
+const pendingRuns = new Map();
+
+function startWorker() {
+  worker = new Worker("runner-worker.js");
+  workerReady = new Promise((resolve, reject) => {
+    const loadTimer = setTimeout(() => reject(new Error("Python took too long to load (is the internet reachable?)")), 90000);
+    worker.addEventListener("message", (e) => {
+      if (e.data.type === "ready") { clearTimeout(loadTimer); resolve(); }
+      if (e.data.type === "error" && e.data.id === null) { clearTimeout(loadTimer); reject(new Error(e.data.message)); }
+    });
+    worker.addEventListener("error", (e) => { clearTimeout(loadTimer); reject(new Error(e.message || "The runner failed to start")); });
+  });
+  worker.addEventListener("message", (e) => {
+    const run = pendingRuns.get(e.data.id);
+    if (!run) return;
+    pendingRuns.delete(e.data.id);
+    if (e.data.type === "result") run.resolve(e.data.trace); else run.reject(new Error(e.data.message));
+  });
+  workerReady.catch(() => stopWorker());
+}
+
+function stopWorker() {
+  if (worker) worker.terminate();
+  worker = null; workerReady = null;
+  for (const run of pendingRuns.values()) run.reject(new Error("The runner stopped"));
+  pendingRuns.clear();
+}
+
+function failedTrace(code, label, type, message) {
+  return { code, block: "x", blocks: { x: { label, code } }, steps: [], stdout: "", truncated: false,
+           error: { type, message, line: null, block: "x" } };
+}
+
+// The browser keeps each page's variables in the worker (a "session"). If the worker had to be thrown away (a run
+// that never finished), the session is rebuilt by quietly re-running `history`: the blocks run since Restart.
+async function runInBrowser(code, label, history, onStatus) {
+  if (!worker) startWorker();
+  onStatus("Loading Python…");
+  await workerReady;                       // the first run downloads Python (about 10 MB); later runs start at once
+  onStatus("Running…");
+  const id = nextRunId++;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {       // code that never finishes: throw the whole worker away
+      pendingRuns.delete(id);
+      stopWorker();
+      resolve(failedTrace(code, label, "Timeout", `Stopped after ${BROWSER_TIMEOUT_MS / 1000} seconds`));
+    }, BROWSER_TIMEOUT_MS);
+    pendingRuns.set(id, {
+      resolve: (t) => { clearTimeout(timer); resolve(t); },
+      reject: (e) => { clearTimeout(timer); reject(e); },
+    });
+    worker.postMessage({ type: "run", id, session: page.session, label, code, history, maxSteps: 1000 });
+  });
+}
+
+// The server keeps nothing between runs, so every run sends the earlier blocks' code along.
+async function runOnServer(code, label, history) {
+  const response = await fetch("api/run", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, history }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  if (data.blocks && data.blocks[data.block]) data.blocks[data.block].label = label;
+  return data;
+}
+
+// ---------- code blocks on a "page": they share variables until Restart ----------
+const SAMPLE_BLOCKS = [
+  `nums = [3, 1, 4]\nalias = nums\n\ndef total(values):\n    s = 0\n    for v in values:\n        s = s + v\n    return s\n`,
+  `nums.append(5)\nprint("sum:", total(nums))\n`,
+];
+const page = {
+  blocks: JSON.parse(localStorage.getItem("devpad-blocks") || "null") || SAMPLE_BLOCKS.map((code) => ({ code })),
+  session: crypto.randomUUID(),
+  history: [],                 // {code, label} of the blocks run since Restart, oldest first
+};
+
+// Replayed blocks come back labelled "Earlier block N"; show the name the user knows ("Block 1").
+function relabel(result) {
+  for (const block of Object.values(result.blocks || {})) {
+    const match = /^Earlier block (\d+)$/.exec(block.label);
+    if (match && page.history[Number(match[1]) - 1]) block.label = page.history[Number(match[1]) - 1].label;
+  }
+  return result;
+}
+
+function saveBlocks() { localStorage.setItem("devpad-blocks", JSON.stringify(page.blocks)); }
+
+function renderBlocks() {
+  $("blocks").innerHTML = page.blocks.map((b, i) => `
+    <div class="block" data-i="${i}">
+      <div class="block-head">
+        <span class="block-label">Block ${i + 1}</span>${b.ran ? `<span class="ran-badge">ran</span>` : ""}
+        <span class="spacer"></span>
+        <button class="primary run-block" title="Run this block (Ctrl+Enter)">Run ▶</button>
+        <button class="delete-block" title="Delete this block" aria-label="Delete block ${i + 1}">✕</button>
+      </div>
+      <textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="${Math.min(14, Math.max(3, b.code.split("\n").length + 1))}">${esc(b.code)}</textarea>
+    </div>`).join("");
+  const runs = page.history.length;
+  $("session-info").textContent = runs
+    ? `${runs} run${runs === 1 ? "" : "s"} since Restart: blocks see each other's variables`
+    : "Variables are shared between blocks, in the order you run them";
+}
+
+function addBlock(code = "") {
+  page.blocks.push({ code });
+  saveBlocks(); renderBlocks();
+  const areas = document.querySelectorAll("#blocks textarea");
+  areas[areas.length - 1].focus();
+}
+
+function restart() {
+  if (worker) worker.postMessage({ type: "reset", session: page.session });
+  page.session = crypto.randomUUID();
+  page.history = [];
+  page.blocks.forEach((b) => { delete b.ran; });
+  renderBlocks();
+}
+
+async function runBlock(i) {
+  const block = page.blocks[i], label = `Block ${i + 1}`;
+  const button = document.querySelector(`.block[data-i="${i}"] .run-block`);
+  const onStatus = (text) => { if (button) button.textContent = text; };
+  document.querySelectorAll(".run-block").forEach((b) => { b.disabled = true; });
+  onStatus("Running…");
+  let result;
+  try {
+    const history = page.history.map((h) => h.code);
+    result = relabel($("run-where").value === "browser"
+      ? await runInBrowser(block.code, label, history, onStatus)
+      : await runOnServer(block.code, label, history));
+    if (!(result.error && result.error.type === "Timeout")) {   // a stopped run left nothing behind to remember
+      page.history.push({ code: block.code, label });
+      block.ran = true;
+    }
+  } catch (e) {
+    result = failedTrace(block.code, label, "Couldn't run", e.message);
+  }
+  renderBlocks();
+  showTrace(result);
+}
+
+$("blocks").addEventListener("input", (e) => {
+  const i = Number(e.target.closest(".block").dataset.i);
+  page.blocks[i].code = e.target.value;
+  saveBlocks();
+});
+$("blocks").addEventListener("keydown", (e) => {
+  if (e.target.tagName !== "TEXTAREA") return;
+  if (e.key === "Tab") {        // insert spaces instead of leaving the block
+    e.preventDefault();
+    const el = e.target, s = el.selectionStart;
+    el.setRangeText("    ", s, el.selectionEnd, "end");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    runBlock(Number(e.target.closest(".block").dataset.i));
+  }
+});
+$("blocks").addEventListener("click", (e) => {
+  const block = e.target.closest(".block");
+  if (!block) return;
+  const i = Number(block.dataset.i);
+  if (e.target.closest(".run-block")) runBlock(i);
+  if (e.target.closest(".delete-block")) { page.blocks.splice(i, 1); saveBlocks(); renderBlocks(); }
+});
+$("add-block").onclick = () => addBlock();
+$("restart-btn").onclick = restart;
+
+// ---------- handwriting pad: strokes in the API's format, read by ml/serve.py through serve.py ----------
+const LINE_SPACING = 48;
+let strokes = JSON.parse(localStorage.getItem("devpad-strokes") || "[]");
+let drawing = null;
+
+function inkColor() { return getComputedStyle(document.body).color; }
+
+function resizeCanvas() {
+  const canvas = $("canvas"), ratio = window.devicePixelRatio || 1;
+  const { width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
+  canvas.getContext("2d").setTransform(ratio, 0, 0, ratio, 0, 0);
+  redraw();
+}
+
+function drawStroke(ctx, s) {
+  ctx.lineWidth = s.width; ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = ctx.fillStyle = inkColor();
+  const p = s.points;
+  if (p.length === 1) { ctx.beginPath(); ctx.arc(p[0].x, p[0].y, s.width / 2, 0, Math.PI * 2); ctx.fill(); return; }
+  ctx.beginPath(); ctx.moveTo(p[0].x, p[0].y);
+  for (let i = 1; i < p.length; i++) ctx.lineTo(p[i].x, p[i].y);
+  ctx.stroke();
+}
+
+function redraw() {
+  const canvas = $("canvas"), ctx = canvas.getContext("2d");
+  const { width, height } = canvas.getBoundingClientRect();
+  ctx.clearRect(0, 0, width, height);
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--line"); ctx.lineWidth = 1;
+  for (let y = LINE_SPACING; y < height; y += LINE_SPACING) { ctx.beginPath(); ctx.moveTo(0, y + .5); ctx.lineTo(width, y + .5); ctx.stroke(); }
+  strokes.forEach((s) => drawStroke(ctx, s));
+  if (drawing) drawStroke(ctx, drawing);
+}
+
+function saveStrokes() { localStorage.setItem("devpad-strokes", JSON.stringify(strokes)); }
+
+function pointFrom(e, start) {
+  const r = $("canvas").getBoundingClientRect();
+  return { x: +(e.clientX - r.left).toFixed(1), y: +(e.clientY - r.top).toFixed(1),
+           t: +((e.timeStamp - start) / 1000).toFixed(3), pressure: e.pressure || 0.5 };
+}
+
+$("canvas").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.target.setPointerCapture(e.pointerId);
+  drawing = { tool: "pen", color: "#000000", width: e.pointerType === "pen" ? 2.5 : 3, points: [], start: e.timeStamp };
+  drawing.points.push(pointFrom(e, drawing.start));
+  redraw();
+});
+$("canvas").addEventListener("pointermove", (e) => {
+  if (!drawing) return;
+  const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of events.length ? events : [e]) drawing.points.push(pointFrom(ev, drawing.start));
+  redraw();
+});
+function endStroke() {
+  if (!drawing) return;
+  delete drawing.start;
+  strokes.push(drawing); drawing = null;
+  saveStrokes(); redraw();
+}
+$("canvas").addEventListener("pointerup", endStroke);
+$("canvas").addEventListener("pointercancel", endStroke);
+$("undo-btn").onclick = () => { strokes.pop(); saveStrokes(); redraw(); };
+$("clear-btn").onclick = () => { strokes = []; saveStrokes(); redraw(); };
+
+async function readHandwriting() {
+  if (!strokes.length) return;
+  const btn = $("read-btn");
+  btn.disabled = true; btn.textContent = "Reading…";
+  const note = $("type-note");
+  $("pad-note").hidden = true;
+  try {
+    const response = await fetch("api/recognize", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ strokes }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    note.className = "note";
+    note.textContent = `Read ${data.lines.length} line${data.lines.length === 1 ? "" : "s"} from your handwriting into a new block. Fix any mistakes, then press Run.`;
+    selectTab("type");
+    addBlock(data.code);
+  } catch (e) {
+    $("pad-note").textContent = `Couldn't read the handwriting: ${e.message}`;
+    $("pad-note").hidden = false;
+    resizeCanvas();
+  } finally {
+    btn.disabled = false; btn.textContent = "Read handwriting →";
+  }
+}
+$("read-btn").onclick = readHandwriting;
+
+// ---------- startup ----------
+renderBlocks();
+$("edit-btn").onclick = showEditor;
+$("first").onclick = () => go(0);
+$("prev").onclick = () => go(index - 1);
+$("next").onclick = () => go(index + 1);
+$("last").onclick = () => go(Infinity);
+$("slider").oninput = (e) => go(Number(e.target.value));
+document.querySelectorAll("#tabs button").forEach((b) => { b.onclick = () => selectTab(b.dataset.tab); });
+$("run-where").value = localStorage.getItem("devpad-run-where") || "server";
+$("run-where").onchange = (e) => localStorage.setItem("devpad-run-where", e.target.value);
+document.addEventListener("keydown", (e) => {
+  if (!trace && tab === "write" && e.key === "z" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("undo-btn").click(); return; }
+  if (!trace || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "ArrowRight") go(index + 1);
+  if (e.key === "ArrowLeft") go(index - 1);
+});
+window.addEventListener("resize", () => { if (trace) drawArrows(); else if (tab === "write") resizeCanvas(); });
+if (new URLSearchParams(location.search).has("embed")) document.body.classList.add("embed");
+setMode("edit");
+
+window.DevPadVisualizer = { showTrace, go };
+// A page that embeds this one in an iframe on the same site (the Flutter web app) sends {devpadTrace: trace}.
+window.addEventListener("message", (e) => {
+  if (e.origin === location.origin && e.data && e.data.devpadTrace) showTrace(e.data.devpadTrace);
+});
+</script>
+</body>
+</html>

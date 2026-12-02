@@ -692,6 +692,10 @@ if (new URLSearchParams(location.search).has("embed")) document.body.classList.a
 setMode("edit");
 
 window.DevPadVisualizer = { showTrace, go };
+// A page that embeds this one in an iframe on the same site (the Flutter web app) sends {devpadTrace: trace}.
+window.addEventListener("message", (e) => {
+  if (e.origin === location.origin && e.data && e.data.devpadTrace) showTrace(e.data.devpadTrace);
+});
 </script>
 </body>
 </html>

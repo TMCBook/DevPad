@@ -23,10 +23,11 @@ Current goal: a **team demo / class project** (works for a handful of people; sp
   `python visualizer/serve.py`. 70 backend tests pass.
 - **Handwriting to code** (same branch, on top of `ml-trocr`): `ml/page_to_code.py` splits a page into lines and works out
   indentation; `ml/serve.py` serves it to the backend's `POST .../cells/{id}/recognize`. Tested with a fake model only.
-- **iPad app** (`demo/`, on `main`): library, PencilKit pages, Supabase sign-in, and **code blocks** on pages: type or
-  handwrite code, Run it on the iPad (Pyodide in a hidden web view, server fallback), output under the block, a
-  Visualize sheet, a handwriting-reader dropdown (Apple, ML Kit, MyScript, DevPad model) and Restart. **Never compiled**
-  (written on a PC without Swift), so expect compile errors on the first Xcode build. See [demo/README.md](demo/README.md).
+- **App** (`app/`, Flutter, on `main`): library, pages you draw on, Supabase sign-in, and **code blocks** on pages: type
+  or handwrite code, Run it on the device (Pyodide; server fallback), output under the block, the visualizer, a
+  handwriting-reader dropdown (Apple, ML Kit, MyScript, DevPad model) and Restart. **Tested in Chrome** against a local
+  backend; the iPad and Android builds haven't been made yet. See [app/README.md](app/README.md).
+- **Swift app** (`demo/`): the same features in SwiftUI, never compiled. Paused since the switch to Flutter.
 - **Not done yet:** nothing is deployed, the iOS code has never been built, and the RLS read-back check (create a record, read
   it with the publishable key, expect nothing) hasn't been run.
 
@@ -38,7 +39,7 @@ Current goal: a **team demo / class project** (works for a handful of people; sp
 | Before deploying | Test on Postgres first (Supabase database): done |
 | Feature order | Typed-note editing, then free placement, then images/attachments, then search and offline sync |
 | `ios-integration` | Draft PR for the frontend developer; merge only after a successful Xcode build |
-| App platform (2026-12-02) | **Swift only** (SwiftUI + PencilKit, `demo/`). The Flutter version in the older spec is dropped |
+| App platform (2026-12-02, changed the same day) | **Flutter** (`app/`), so the app can be built and tried on Windows (in Chrome) without a Mac. The Swift version (`demo/`) is kept but paused. Shipping to an iPad still needs a Mac or a cloud Mac service |
 | Visualizer (2026-12-02) | **Keep it**: the Python Tutor-style step-through view is part of the app (`visualizer/`) |
 | Handwriting (2026-12-02) | A **dropdown** in the app to pick the recognizer: Apple (built in), ML Kit, MyScript, or the DevPad model (`ml/`). Ours is less accurate for now, so it is not the default |
 | Where code runs (2026-12-02) | **On the iPad** (Pyodide in a web view), so it works offline and no server runs students' code. The server runner (`POST /run`) stays as a fallback |
@@ -90,6 +91,15 @@ export to PDF.
 # 2. Changelog
 
 Most recent first. Commit ids are from the shared repo `yuchan-chung1964/DevPad`.
+
+## 2026-12-02: the app moves to Flutter (`app/`)
+- A Flutter app with everything the Swift one had: sign-in, library, drawing (pen, highlighter, eraser, pressure),
+  code blocks (move, resize, type with auto-indent, handwrite), Run on the device (a Pyodide worker on the web, a hidden
+  web view on iPad and Android) or the server, outputs, shared variables and Restart, the visualizer, and the reader
+  dropdown (Apple through a small Swift channel, ML Kit, MyScript, DevPad model).
+- Tested in Chrome against a local backend: notebooks, blocks, Run (25), shared variables (10), the visualizer, Restart
+  (NameError), handwriting read by the DevPad model, and everything still there after a reload. 17 app tests pass.
+- The visualizer page also accepts a trace by `postMessage` from the same site (for the web app's iframe).
 
 ## 2026-12-02: code blocks in the iPad app (uncompiled)
 - `ios-integration` merged into `main`.

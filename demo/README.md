@@ -1,3 +1,5 @@
+> **Paused (2026-12-02):** the app moved to Flutter, in `../app/`. This Swift version is kept for reference.
+
 # iOS app (SwiftUI + PencilKit)
 
 A native iPad/iPhone notetaking app: a library of folders and notebooks, and an editor with a real
