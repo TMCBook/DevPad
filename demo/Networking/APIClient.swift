@@ -114,6 +114,21 @@ actor APIClient {
         try await sendNoContent("DELETE", "\(cellsPath(notebookId, pageId))/\(path(cellId))/strokes/\(path(strokeId))")
     }
 
+    // MARK: - Running and reading code
+
+    /// Runs Python on the server and returns the trace as raw JSON (the visualizer reads it as is).
+    /// The server answers 503 unless its runner is switched on (RUNNER_ENABLED=1).
+    func runCode(_ code: String, history: [String]) async throws -> Data {
+        try await perform("POST", "run", query: [], body: try encode(RunRequest(code: code, history: history)),
+                          authenticated: true)
+    }
+
+    /// Reads the cell's saved handwriting as code with the DevPad model. Nothing is saved on the server.
+    func recognize(notebookId: UUID, pageId: UUID, cellId: UUID) async throws -> RecognizeResult {
+        try await send("POST", "\(cellsPath(notebookId, pageId))/\(path(cellId))/recognize",
+                       query: [URLQueryItem(name: "save", value: "false")])
+    }
+
     // MARK: - Health
 
     /// Unauthenticated liveness check.

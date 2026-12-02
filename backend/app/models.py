@@ -106,5 +106,7 @@ class Cell(Timestamped, Base):
     code: Mapped[str] = mapped_column(Text, default="")
     # Always reassign (never mutate in place) so SQLAlchemy notices the change.
     strokes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Where the block sits on the page, {"x", "y", "width", "height"} in page points (820 x 1100). None = not placed.
+    frame: Mapped[Optional[dict[str, float]]] = mapped_column(JSON, nullable=True, default=None)
 
     page: Mapped[Page] = relationship(back_populates="cells")

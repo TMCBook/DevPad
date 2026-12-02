@@ -45,7 +45,8 @@ def list_cells(notebook_id: UUID, page_id: UUID, db: DB, user: CurrentUser):
 def create_cell(notebook_id: UUID, page_id: UUID, body: CellCreate, db: DB, user: CurrentUser):
     page = get_page(db, user, notebook_id, page_id)
     enforce_quota(len(page.cells), config.MAX_CELLS_PER_PAGE, "cells per page")
-    cell = models.Cell(kind=body.kind, language=body.language, code=body.code, strokes=_dump(body.strokes))
+    cell = models.Cell(kind=body.kind, language=body.language, code=body.code, strokes=_dump(body.strokes),
+                       frame=body.frame.model_dump() if body.frame else None)
     insert_at(page.cells, cell, body.position)
     touch(page)
     db.flush()
@@ -59,9 +60,9 @@ def read_cell(notebook_id: UUID, page_id: UUID, cell_id: UUID, db: DB, user: Cur
 
 @router.patch("/{cell_id}", response_model=Cell)
 def update_cell(notebook_id: UUID, page_id: UUID, cell_id: UUID, body: CellUpdate, db: DB, user: CurrentUser):
-    """Update the cell's code or language."""
+    """Update the cell's code, language, or place on the page."""
     cell = get_cell(db, user, notebook_id, page_id, cell_id)
-    for field, value in body.model_dump(exclude_unset=True).items():
+    for field, value in body.model_dump(exclude_unset=True).items():   # frame comes out as a plain dict
         setattr(cell, field, value)
     _touch(cell)
     return cell

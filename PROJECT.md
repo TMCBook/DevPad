@@ -23,8 +23,10 @@ Current goal: a **team demo / class project** (works for a handful of people; sp
   `python visualizer/serve.py`. 70 backend tests pass.
 - **Handwriting to code** (same branch, on top of `ml-trocr`): `ml/page_to_code.py` splits a page into lines and works out
   indentation; `ml/serve.py` serves it to the backend's `POST .../cells/{id}/recognize`. Tested with a fake model only.
-- **iOS integration** (`ios-integration` branch): API client, Supabase sign-in and wired-up views. **Never compiled** (written on
-  a PC without Swift), so expect compile errors on the first Xcode build. See [demo/README.md](demo/README.md).
+- **iPad app** (`demo/`, on `main`): library, PencilKit pages, Supabase sign-in, and **code blocks** on pages: type or
+  handwrite code, Run it on the iPad (Pyodide in a hidden web view, server fallback), output under the block, a
+  Visualize sheet, a handwriting-reader dropdown (Apple, ML Kit, MyScript, DevPad model) and Restart. **Never compiled**
+  (written on a PC without Swift), so expect compile errors on the first Xcode build. See [demo/README.md](demo/README.md).
 - **Not done yet:** nothing is deployed, the iOS code has never been built, and the RLS read-back check (create a record, read
   it with the publishable key, expect nothing) hasn't been run.
 
@@ -88,6 +90,15 @@ export to PDF.
 # 2. Changelog
 
 Most recent first. Commit ids are from the shared repo `yuchan-chung1964/DevPad`.
+
+## 2026-12-02: code blocks in the iPad app (uncompiled)
+- `ios-integration` merged into `main`.
+- Backend: cells have an optional `frame` (x, y, width, height on the page). The column is added to existing databases on
+  startup. 78 backend tests pass.
+- `demo/CodeBlocks/`: code blocks on a page (move, resize, type or handwrite), Run on the iPad with Pyodide
+  (`demo/Resources/runner.html`, tested in a browser) or on the server, output under the block, variables shared per page
+  with Restart, the visualizer in a sheet, and a handwriting-reader dropdown: Apple Vision, Google ML Kit (optional pod),
+  MyScript (cloud keys) or the DevPad model (server).
 
 ## 2026-12-02: blocks share variables
 - `tracer.py`: a `Session` keeps a page's variables between runs (like Jupyter); each step and error says which block

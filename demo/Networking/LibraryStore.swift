@@ -7,8 +7,8 @@ import PencilKit
 /// (`loadPages`), and a page's strokes load when it is shown (`loadPage`). Creates, renames and deletes are applied
 /// locally only after the server accepts them; drawing is saved ~1s after the last stroke.
 ///
-/// A page's ink lives in the page's first cell of kind `ink`. Other cells (typed text, code blocks from other
-/// clients) are left untouched.
+/// A page's ink lives in the page's first cell of kind `ink`. Code blocks are `code` cells: their code, their place on
+/// the page (`frame`) and their handwriting (the cell's strokes). Typed-text cells are left untouched.
 @MainActor
 final class LibraryStore: ObservableObject {
     /// The library root. It exists only locally; on the server, root items have no parent.
@@ -19,12 +19,15 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var failedPages: Set<UUID> = []
     var onUnauthorized: (() -> Void)?
 
-    private let api: APIClient
+    let api: APIClient
     private let saveDelay: UInt64
     private var saveTimers: [UUID: Task<Void, Never>] = [:]
     private var saving: Set<UUID> = []
     private var dirty: Set<UUID> = []
     private var pageOwners: [UUID: Notebook] = [:]
+    private var blockTimers: [UUID: Task<Void, Never>] = [:]
+    private var blockOwners: [UUID: (notebook: Notebook, pageId: UUID)] = [:]
+    private var blockInkChanged: Set<UUID> = []
 
     private static let pageSize = 500
 
@@ -110,7 +113,10 @@ final class LibraryStore: ObservableObject {
     func deleteNotebook(_ notebook: Notebook, from parent: Folder) async {
         await perform {
             try await self.api.deleteNotebook(notebook.id)
-            for page in notebook.pages { self.forget(page.id) }
+            for page in notebook.pages {
+                self.forget(page.id)
+                page.blocks.forEach { self.forgetBlock($0.id) }
+            }
             parent.notebooks.removeAll { $0.id == notebook.id }
         }
     }
@@ -145,6 +151,7 @@ final class LibraryStore: ObservableObject {
             notebook.pages[j].title = dto.title
             notebook.pages[j].template = Self.template(dto.template)
             notebook.pages[j].drawing = StrokeCodec.drawing(from: cell?.strokes ?? [])
+            notebook.pages[j].blocks = Self.blocks(from: dto.cells)
             notebook.pages[j].isLoaded = true
         } catch {
             failedPages.insert(pageId)
@@ -172,8 +179,10 @@ final class LibraryStore: ObservableObject {
         var deleted = false
         await perform {
             try await self.api.deletePage(notebookId: notebook.id, pageId: pageId)
+            let blockIds = notebook.pages.first { $0.id == pageId }?.blocks.map(\.id) ?? []
             notebook.pages.removeAll { $0.id == pageId }
             self.forget(pageId)
+            blockIds.forEach { self.forgetBlock($0) }
             deleted = true
         }
         return deleted
@@ -200,6 +209,117 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    // MARK: - Code blocks
+
+    /// Adds an empty code block at `frame` (page coordinates). Returns its id, or nil if the server refused.
+    func addBlock(to notebook: Notebook, pageId: UUID, frame: CGRect) async -> UUID? {
+        var id: UUID?
+        await perform {
+            let cell = try await self.api.createCell(notebookId: notebook.id, pageId: pageId,
+                                                     CellCreate(kind: .code, language: "python", frame: Self.apiFrame(frame)))
+            guard let i = notebook.pages.firstIndex(where: { $0.id == pageId }) else { return }
+            notebook.pages[i].blocks.append(CodeBlock(id: cell.id, code: "", frame: frame))
+            id = cell.id
+        }
+        return id
+    }
+
+    /// Changes a block on screen at once and saves it after `saveDelay` of quiet. Pass `ink: true` when its
+    /// handwriting changed (strokes are only sent then).
+    func updateBlock(_ blockId: UUID, in notebook: Notebook, pageId: UUID, ink: Bool = false,
+                     _ change: (inout CodeBlock) -> Void) {
+        guard let p = notebook.pages.firstIndex(where: { $0.id == pageId }),
+              let b = notebook.pages[p].blocks.firstIndex(where: { $0.id == blockId }) else { return }
+        change(&notebook.pages[p].blocks[b])
+        blockOwners[blockId] = (notebook, pageId)
+        if ink { blockInkChanged.insert(blockId) }
+        blockTimers[blockId]?.cancel()
+        blockTimers[blockId] = Task { [weak self, saveDelay] in
+            try? await Task.sleep(nanoseconds: saveDelay)
+            guard !Task.isCancelled else { return }
+            await self?.saveBlock(blockId)
+        }
+    }
+
+    func deleteBlock(_ blockId: UUID, in notebook: Notebook, pageId: UUID) async {
+        blockTimers[blockId]?.cancel()
+        await perform {
+            try await self.api.deleteCell(notebookId: notebook.id, pageId: pageId, cellId: blockId)
+            if let p = notebook.pages.firstIndex(where: { $0.id == pageId }) {
+                notebook.pages[p].blocks.removeAll { $0.id == blockId }
+            }
+            self.forgetBlock(blockId)
+        }
+    }
+
+    /// Reads a block's handwriting with the DevPad model on the server. Saves the handwriting first, because the
+    /// server reads what it has stored.
+    func recognizeOnServer(_ blockId: UUID, in notebook: Notebook, pageId: UUID) async throws -> String {
+        blockTimers[blockId]?.cancel()
+        blockInkChanged.insert(blockId)
+        blockOwners[blockId] = (notebook, pageId)
+        await saveBlock(blockId)
+        if blockInkChanged.contains(blockId) {   // the save failed (and was reported)
+            throw APIError.server(status: 0, message: "Couldn't save the handwriting, so the server can't read it yet.")
+        }
+        return try await api.recognize(notebookId: notebook.id, pageId: pageId, cellId: blockId).code
+    }
+
+    private func saveBlock(_ blockId: UUID) async {
+        blockTimers[blockId] = nil
+        guard let owner = blockOwners[blockId],
+              let p = owner.notebook.pages.firstIndex(where: { $0.id == owner.pageId }),
+              let block = owner.notebook.pages[p].blocks.first(where: { $0.id == blockId }) else { return }
+        let sendInk = blockInkChanged.remove(blockId) != nil
+        do {
+            _ = try await api.updateCell(notebookId: owner.notebook.id, pageId: owner.pageId, cellId: blockId,
+                                         CellUpdate(language: block.language, code: block.code,
+                                                    frame: Self.apiFrame(block.frame)))
+            if sendInk {
+                _ = try await api.replaceStrokes(notebookId: owner.notebook.id, pageId: owner.pageId, cellId: blockId,
+                                                 StrokeCodec.apiStrokes(from: block.ink))
+            }
+        } catch {
+            if sendInk { blockInkChanged.insert(blockId) }
+            report(error)
+            if (error as? APIError)?.isTransient == true {
+                blockTimers[blockId] = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    await self?.saveBlock(blockId)
+                }
+            }
+        }
+    }
+
+    private func forgetBlock(_ blockId: UUID) {
+        blockTimers[blockId]?.cancel()
+        blockTimers[blockId] = nil
+        blockOwners[blockId] = nil
+        blockInkChanged.remove(blockId)
+    }
+
+    /// Code cells become blocks. Cells made elsewhere have no place on the page yet: they are stacked down the page.
+    private static func blocks(from cells: [APICell]) -> [CodeBlock] {
+        var nextY: CGFloat = 40
+        return cells.filter { $0.kind == .code }.map { cell in
+            let frame: CGRect
+            if let f = cell.frame {
+                frame = CGRect(x: f.x, y: f.y, width: f.width, height: f.height)
+            } else {
+                frame = CGRect(origin: CGPoint(x: 40, y: nextY), size: CodeBlock.defaultSize)
+            }
+            nextY = max(nextY, frame.maxY + 60)
+            return CodeBlock(id: cell.id, code: cell.code, language: cell.language,
+                             ink: StrokeCodec.drawing(from: cell.strokes), frame: frame,
+                             mode: cell.code.isEmpty && !cell.strokes.isEmpty ? .write : .type)
+        }
+    }
+
+    private static func apiFrame(_ r: CGRect) -> APIFrame {
+        APIFrame(x: Double(r.minX), y: Double(r.minY), width: Double(r.width), height: Double(r.height))
+    }
+
     // MARK: - Autosave
 
     /// Call whenever the canvas changes; the page is saved after `saveDelay` of quiet.
@@ -215,6 +335,11 @@ final class LibraryStore: ObservableObject {
 
     /// Saves any pending drawing right now (leaving the editor, app going to the background).
     func flush(_ notebook: Notebook) async {
+        let blockIds = notebook.pages.flatMap { $0.blocks.map(\.id) }.filter { blockTimers[$0] != nil }
+        for id in blockIds {
+            blockTimers[id]?.cancel()
+            await saveBlock(id)
+        }
         let pending = notebook.pages.map(\.id).filter { saveTimers[$0] != nil || dirty.contains($0) || saving.contains($0) }
         for id in pending {
             saveTimers[id]?.cancel()

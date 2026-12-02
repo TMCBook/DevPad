@@ -23,6 +23,14 @@ struct APIStroke: Codable, Identifiable, Equatable {
     var width: Double = 2
 }
 
+/// Where a block sits on the page, in page points (see `PageSize`).
+struct APIFrame: Codable, Equatable {
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+}
+
 struct APICell: Codable, Identifiable, Equatable {
     let id: UUID
     let pageId: UUID
@@ -30,6 +38,7 @@ struct APICell: Codable, Identifiable, Equatable {
     var language: String
     var code: String
     var strokes: [APIStroke]
+    var frame: APIFrame?         // nil = not placed on the page (made by another client)
     let createdAt: Date
     let updatedAt: Date
 }
@@ -96,6 +105,7 @@ struct CellCreate: Encodable {
     var language: String = "python"
     var code: String = ""
     var strokes: [APIStroke] = []
+    var frame: APIFrame?
     var position: Int?
 }
 
@@ -143,4 +153,18 @@ struct PageUpdate: Encodable {
 struct CellUpdate: Encodable {
     var language: String?
     var code: String?
+    var frame: APIFrame?
+}
+
+/// Body of `POST /run`. `history` is the code of the blocks run earlier on the page, oldest first, so the server
+/// (which keeps nothing between requests) can rebuild their variables before running `code`.
+struct RunRequest: Encodable {
+    var code: String
+    var history: [String] = []
+    var language = "python"
+}
+
+/// Answer of `POST .../cells/{id}/recognize`.
+struct RecognizeResult: Decodable {
+    let code: String
 }

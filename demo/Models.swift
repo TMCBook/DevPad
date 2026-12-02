@@ -20,7 +20,26 @@ struct NotePage: Identifiable {
     var title = ""             // empty = untitled
     var template: PageTemplate = .blank
     var drawing = PKDrawing()
+    var blocks: [CodeBlock] = []   // code blocks placed on the page, in the server's cell order
     var isLoaded = true        // false until the page's strokes have been fetched
+}
+
+/// A code block on a page: a box you type or handwrite code in, with a Run button. It is a `code` cell on the server.
+struct CodeBlock: Identifiable {
+    enum Mode: String { case type, write }
+
+    let id: UUID               // the server's cell id
+    var code: String
+    var language = "python"
+    /// Handwriting inside the block, in the block's own coordinates (0,0 = the block's top-left corner).
+    var ink = PKDrawing()
+    /// Where the block sits, in page coordinates (see `PageSize`). The height is the editing area; output shows below it.
+    var frame: CGRect
+    /// Typing or handwriting. Only kept on this device: a block with ink and no code opens in `.write`.
+    var mode: Mode = .type
+
+    static let minSize = CGSize(width: 240, height: 120)
+    static let defaultSize = CGSize(width: 740, height: 220)
 }
 
 final class Notebook: ObservableObject, Identifiable {

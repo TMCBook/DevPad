@@ -130,3 +130,31 @@ def test_strokes_persist_across_sessions(client, page_url):
     with SessionLocal() as db:
         stored = db.get(models.Cell, uuid.UUID(cell["id"]))
         assert len(stored.strokes) == 1 and stored.strokes[0]["tool"] == "pen"
+
+
+def test_cell_frame(client, page_url):
+    frame = {"x": 40, "y": 120, "width": 600, "height": 220}
+    cell = client.post(f"{page_url}/cells", json={"code": "x = 1", "frame": frame}).json()
+    assert cell["frame"] == frame
+    assert client.post(f"{page_url}/cells", json={}).json()["frame"] is None
+
+    url = f"{page_url}/cells/{cell['id']}"
+    moved = {"x": 60, "y": 300, "width": 500, "height": 180}
+    assert client.patch(url, json={"frame": moved}).json()["frame"] == moved
+    assert client.patch(url, json={"code": "x = 2"}).json()["frame"] == moved      # left alone when omitted
+    assert client.get(page_url).json()["cells"][0]["frame"] == moved
+    assert client.patch(url, json={"frame": {"x": 0, "y": 0, "width": 0, "height": 10}}).status_code == 422
+    assert client.patch(url, json={"frame": None}).json()["frame"] is None
+
+
+def test_add_missing_columns_upgrades_an_old_table():
+    from sqlalchemy import create_engine, inspect, text
+
+    from app.db import add_missing_columns
+
+    old = create_engine("sqlite://")
+    with old.begin() as conn:
+        conn.execute(text("CREATE TABLE cells (id TEXT PRIMARY KEY, code TEXT)"))
+    add_missing_columns(old)
+    add_missing_columns(old)   # running again changes nothing
+    assert "frame" in {c["name"] for c in inspect(old).get_columns("cells")}

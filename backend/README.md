@@ -200,6 +200,9 @@ Folder -> Notebook -> Page -> Cell -> Stroke
 - Reorder cells: `PATCH .../pages/{page_id}` with the full new `cell_order`.
 - Move to the library root: `PATCH` with `"folder_id": null` (notebooks) or `"parent_id": null` (folders).
 - Insert at an index: `POST` a page or cell with `"position": n` (defaults to the end).
+- Place a block on the page: `POST` or `PATCH` a cell with `"frame": {"x", "y", "width", "height"}` in page points
+  (the page is 820 x 1100). `"frame": null` takes it off the page; cells without a frame are stacked by the app.
+  The `frame` column is added to an existing `cells` table on startup (`add_missing_columns` in `app/db.py`).
 
 ## Layout
 

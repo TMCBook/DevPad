@@ -3,21 +3,25 @@
 A native iPad/iPhone notetaking app: a library of folders and notebooks, and an editor with a real
 PencilKit canvas (pen, marker, eraser, lasso, colors via Apple's tool picker), paper templates,
 and a page strip. Users sign in with Supabase, and the library, pages and ink are stored through the
-backend API (see "Backend connection" below). It has not been built yet (written on a PC with no Swift
-toolchain), so expect to fix a few compiler errors on first build.
+backend API (see "Backend connection" below). Pages can hold **code blocks** you type or handwrite Python in, run on
+the iPad, and step through in the visualizer (see "Code blocks" below). It has not been built yet (written on a PC
+with no Swift toolchain), so expect to fix a few compiler errors on first build.
 
-Requires a Mac with Xcode 15 or newer. Deployment target: iOS 16.0 or newer.
+Requires a Mac with Xcode 16 or newer. Deployment target: iOS 16.0 or newer.
 
 ## One-time setup
 
 1. In Xcode: File > New > Project > iOS > App. Name it `Notes`, Interface: SwiftUI,
-   Language: Swift, Storage: None. Save it inside this `ios/` folder.
+   Language: Swift, Storage: None. Save it inside this `demo/` folder.
 2. Delete the two default files Xcode created (`ContentView.swift` and `NotesApp.swift`;
    choose Move to Trash).
 3. In the project's General tab, set Minimum Deployments to iOS 16.0.
-4. Drag every file from `ios/Sources/` into the Xcode project navigator. Leave "Copy items if needed"
-   unchecked so the files stay in the repo folder, choose "Create groups", and make sure the `Notes`
-   target is ticked.
+4. Drag every `.swift` file and the `Auth/`, `Networking/` and `CodeBlocks/` folders from `demo/` into the Xcode
+   project navigator. Leave "Copy items if needed" unchecked so the files stay in the repo folder, choose
+   "Create groups", and make sure the `Notes` target is ticked.
+5. Add three web files the same way (unchecked "Copy items", `Notes` target ticked), so they are bundled with the app:
+   `demo/Resources/runner.html`, `backend/app/runner/tracer.py` and `visualizer/index.html`. Check they appear under
+   Build Phases > Copy Bundle Resources (not Compile Sources).
 
 ## Run
 
@@ -54,7 +58,7 @@ editor or the app goes to the background.
 Things to know:
 - The library is not one nested tree on the server: `listFolders(parentId:)` and `listNotebooks(folderId:)`
   return one level at a time (nil = library root). A folder's contents load when it is opened.
-- A page's ink is stored as strokes in the page's first `ink` cell. Other cells (typed text, code) are ignored
+- A page's ink is stored as strokes in the page's first `ink` cell. Code blocks are `code` cells; typed-text cells are ignored
   for now. Pages have optional titles (More menu > Rename page), shown under the thumbnails.
 - Notebook cover thumbnails show blank paper until the notebook has been opened in this session.
 - Ink is converted to simple strokes (position, time, pressure, color, width). Pencil tilt and the exact ink
@@ -86,13 +90,58 @@ Things to know:
 | `EditorView.swift` | Page canvas, toolbar, page strip |
 | `NewNotebookSheet.swift` | New-notebook sheet |
 
-## Backend integration status
-The API client, Supabase sign-in and wired-up views live on the **`ios-integration`** branch (not on this branch), as a draft
-for review. It has **never been compiled**: it was written on a PC without a Swift toolchain. That branch's `demo/README.md`
-has the full setup. For whoever builds it in Xcode:
-1. Add the `supabase-swift` package (2.x) and set `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `DEVPAD_API_URL` in Info.plist.
-2. Build and fix compile errors. Likely spots: the Supabase calls in `Auth/` and the PencilKit stroke conversion in
-   `Networking/StrokeCodec.swift`.
-3. Try it against a running backend: sign up, create a notebook, draw, close the app, reopen, and confirm the ink is still there.
-4. Expect: notebook covers show blank paper until opened, pencil tilt isn't saved, and a page over 5,000 strokes won't save.
-See `../PROJECT.md` for what comes next (typed-note editing first).
+## Code blocks (`CodeBlocks/`)
+
+Tap the `</>` button in the editor's toolbar to add a code block to the page. In a block:
+- **Drag the header** to move it, and the bottom-right corner to resize it. Its place is saved on the server (`frame`).
+- **Keyboard / pencil switch:** type code (Tab adds four spaces, Return keeps the indent; the Pencil can write into the
+  text with Apple's Scribble too), or handwrite on the ruled lines, one line of code per line, indenting by starting further
+  right. **Read** turns the handwriting into code and switches to typing so you can fix it. The handwriting stays.
+- **Run** runs the block. The printed output (or the error) shows under the block. Blocks on a page share variables in the
+  order you run them, like Jupyter. **Restart** in the gear menu forgets them.
+- **The eye button** opens the visualizer for the last run: step through each line, the variables, and the objects they
+  point to.
+
+The **gear menu** has the settings, remembered on the device:
+- *Read handwriting with:* Apple (on iPad, default), Google ML Kit, MyScript, or DevPad model (server).
+- *Run code:* On this iPad (default) or On the server.
+
+### How running works
+`PyodideRunner` keeps a hidden web view with `runner.html`, which loads Pyodide (Python for the web, ~10 MB from the
+jsDelivr CDN the first time, so the first run needs internet) and the same `tracer.py` the server uses. A run that takes
+over 5 seconds can't be interrupted, so the web view is thrown away and rebuilt; the page's earlier blocks are replayed
+quietly to get the variables back. If Python can't load on the iPad, the run is tried on the server.
+
+The server runs code only when it has `RUNNER_ENABLED=1` (see `backend/README.md`), and that runner is not a sandbox, so
+leave it off on a public server.
+
+### Handwriting readers
+| Reader | Setup |
+|---|---|
+| Apple (Vision) | Nothing. Works offline. |
+| Google ML Kit | ML Kit for iOS comes through CocoaPods: in `demo/`, create a `Podfile` with `platform :ios, '16.0'`, `target 'Notes' do` / `pod 'GoogleMLKit/DigitalInkRecognition'` / `end`, run `pod install`, then open `Notes.xcworkspace`. Without it the app still builds and says ML Kit isn't installed. The model (~20 MB) downloads the first time. |
+| MyScript | A free account at developer.myscript.com gives an application key and HMAC key. Add them to Info.plist as `MYSCRIPT_APP_KEY` and `MYSCRIPT_HMAC_KEY`. The request format follows MyScript's REST docs from memory: check it against their current docs on first use. Keys in an app can be extracted, so for real users send this through the backend. |
+| DevPad model | The backend needs `RECOGNIZER_URL` pointing at `ml/serve.py` (see `ml/README.md`). |
+
+Apple, ML Kit and MyScript read on the iPad one line at a time; `InkLayout` splits the lines and works out indentation
+with the same rules as `ml/page_to_code.py`.
+
+### Files
+| File | What it does |
+|---|---|
+| `CodeBlocks/CodeBlockView.swift` | The block: header, code editor, handwriting area, output |
+| `CodeBlocks/CodeRunner.swift` | `PyodideRunner` (on the iPad), `ServerRunner`, and `RunCoordinator` (outputs, per-page variables, Restart) |
+| `CodeBlocks/HandwritingReader.swift` | The reader dropdown's engines and `InkLayout` (lines, indentation, tidy-up) |
+| `CodeBlocks/VisualizerView.swift` | The visualizer sheet (`visualizer/index.html` in a web view) |
+| `Resources/runner.html` | The hidden page that runs Python (keep in step with `visualizer/runner-worker.js`) |
+
+## Building it the first time (checklist)
+It has **never been compiled**: it was written on a PC without a Swift toolchain.
+1. Follow "One-time setup" (including the three web files) and "Backend connection".
+2. Build and fix compile errors. Likely spots: the Supabase calls in `Auth/`, `StrokeCodec.swift`, the web view calls
+   in `CodeRunner.swift` (`callAsyncJavaScript`), and the ML Kit code if you add the pod.
+3. Try: sign up, create a notebook, draw, add a code block, type `x = 5`, Run; add a second block with `print(x * 2)`,
+   Run (expect 10); press the eye; Restart and run the second block again (expect a NameError).
+4. Handwriting: switch a block to the pencil, write `print(1 + 2)`, press Read, then Run.
+5. Expect: notebook covers show blank paper until opened, pencil tilt isn't saved, outputs aren't saved (they're gone when
+   you leave the notebook), and a page over 5,000 strokes won't save.

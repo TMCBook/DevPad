@@ -1,0 +1,57 @@
+<!doctype html>
+<!--
+  Hidden page the iPad app runs Python in (see CodeBlocks/CodeRunner.swift, PyodideRunner).
+  The app calls devpadInit(tracerSource) once, then devpadRun(...) per block. It is the in-page version of
+  visualizer/runner-worker.js: on iOS the app stops a runaway run by throwing the whole web view away instead of
+  stopping a worker. Keep the two in step.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+</head>
+<body>
+<script>
+"use strict";
+const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/";
+
+const HELPERS = `
+import json as _json
+
+def _new_session(history):
+    session = Session()
+    for i, code in enumerate(history):
+        session.run(code, label=f"Earlier block {i + 1}", record=False)
+    return session
+
+def _run_json(session, code, label, max_steps):
+    return _json.dumps(session.run(code, label=label, max_steps=max_steps))
+`;
+
+let runtime = null;               // {newSession, runJson} once Python has loaded
+const sessions = new Map();       // page session id -> Python Session
+
+async function devpadInit(tracerSource) {
+  if (runtime) return;
+  const pyodide = await loadPyodide({ indexURL: PYODIDE_URL });
+  // Its own namespace, so the tracer's `if __name__ == "__main__"` block doesn't run.
+  const namespace = pyodide.toPy({ __name__: "devpad_tracer" });
+  pyodide.runPython(tracerSource, { globals: namespace });
+  pyodide.runPython(HELPERS, { globals: namespace });
+  runtime = { newSession: namespace.get("_new_session"), runJson: namespace.get("_run_json") };
+}
+
+// Returns the trace as a JSON string. `history` is only used when this page has no session yet.
+async function devpadRun(sessionId, code, label, history, maxSteps) {
+  if (!runtime) throw new Error("Python hasn't loaded");
+  if (!sessions.has(sessionId)) sessions.set(sessionId, runtime.newSession(history || []));
+  return runtime.runJson(sessions.get(sessionId), code, label || "This block", maxSteps || 1000);
+}
+
+function devpadReset(sessionId) {
+  const session = sessions.get(sessionId);
+  if (session) { session.destroy(); sessions.delete(sessionId); }
+}
+</script>
+</body>
+</html>

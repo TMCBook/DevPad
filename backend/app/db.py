@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -40,3 +40,22 @@ def get_db() -> Iterator[Session]:
 
 
 DB = Annotated[Session, Depends(get_db)]
+
+
+# Columns added after the first release. create_all() makes new tables but never changes existing ones, so these are
+# added here on startup until the project moves to Alembic migrations.
+_ADDED_COLUMNS = {
+    "cells": {"frame": "JSON"},
+}
+
+
+def add_missing_columns(bind=engine) -> None:
+    names = inspect(bind).get_table_names()
+    with bind.begin() as conn:
+        for table, columns in _ADDED_COLUMNS.items():
+            if table not in names:
+                continue
+            have = {c["name"] for c in inspect(conn).get_columns(table)}
+            for column, sql_type in columns.items():
+                if column not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))

@@ -47,6 +47,14 @@ Strokes = Annotated[list[Stroke], Field(max_length=MAX_STROKES_PER_CELL)]
 
 
 # ---------- Cells ----------
+class Frame(BaseModel):
+    """Where a block sits on the page, in page points (the page is 820 wide and 1100 tall)."""
+    x: float = Field(ge=-10_000, le=10_000)
+    y: float = Field(ge=-10_000, le=10_000)
+    width: float = Field(gt=0, le=10_000)
+    height: float = Field(gt=0, le=10_000)
+
+
 CellKind = Literal["code", "text", "ink"]
 
 
@@ -58,6 +66,7 @@ class Cell(ORMModel):
     language: str
     code: str
     strokes: list[Stroke]
+    frame: Optional[Frame] = None                 # None = not placed on the page (e.g. made by another client)
     created_at: datetime
     updated_at: datetime
 
@@ -67,12 +76,14 @@ class CellCreate(BaseModel):
     language: Language = "python"
     code: Code = ""
     strokes: Strokes = []
+    frame: Optional[Frame] = None
     position: Optional[int] = Field(None, ge=0)   # insert index; defaults to end
 
 
 class CellUpdate(BaseModel):
     language: Annotated[Optional[Language], NotNull] = None
     code: Annotated[Optional[Code], NotNull] = None
+    frame: Optional[Frame] = None                 # null takes the block off the page
 
 
 # ---------- Pages ----------
