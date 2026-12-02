@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DevPad Visualizer</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #dedcd6;
+    --accent: #2f6fde; --next: #d6453d; --ran: #3a9a5b; --cell: #fbfaf7; --box: #eef3fc; --error: #fdecea;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #18181a; --panel: #222226; --ink: #ececee; --muted: #9a9aa2; --line: #3a3a40;
+            --accent: #6d9cf0; --next: #f0736b; --ran: #5cc282; --cell: #2a2a2f; --box: #23304a; --error: #3d2222; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0 auto 0 0; font-weight: 600; }
+  button { font: inherit; white-space: nowrap; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(400px, 1.4fr); gap: 16px; padding: 16px; height: calc(100vh - 53px); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0; padding: 10px 14px 6px; font-weight: 600; }
+  textarea { flex: 1; border: 0; resize: none; padding: 12px 14px; font: 14px/1.5 var(--mono); background: var(--panel); color: var(--ink); outline: none; tab-size: 4; }
+  #code-view { flex: 1; overflow: auto; font: 14px/1.6 var(--mono); padding: 8px 0; }
+  .code-line { display: grid; grid-template-columns: 26px 36px 1fr; white-space: pre; }
+  .code-line .mark { text-align: center; font-weight: 700; }
+  .code-line .num { color: var(--muted); text-align: right; padding-right: 12px; user-select: none; }
+  .code-line.next { background: color-mix(in srgb, var(--next) 12%, transparent); }
+  .code-line.next .mark { color: var(--next); }
+  .code-line.ran .mark { color: var(--ran); }
+  .code-line.error-line { background: var(--error); }
+  .controls { border-top: 1px solid var(--line); padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .controls .row { display: flex; gap: 6px; align-items: center; }
+  .controls input[type=range] { flex: 1; accent-color: var(--accent); }
+  #step-label { color: var(--muted); font-size: 13px; min-width: 120px; text-align: right; }
+  .legend { font-size: 12px; color: var(--muted); display: flex; gap: 14px; }
+  .legend b.ran { color: var(--ran); } .legend b.next { color: var(--next); }
+  #status { font-size: 13px; padding: 8px 10px; border-radius: 8px; display: none; }
+  #status.error { display: block; background: var(--error); }
+  #status.info { display: block; background: var(--box); }
+  pre#stdout { margin: 0; padding: 8px 14px 12px; font: 13px/1.45 var(--mono); max-height: 140px; overflow: auto; white-space: pre-wrap; }
+  .right { position: relative; }
+  #state { flex: 1; overflow: auto; position: relative; }
+  #state-inner { position: relative; display: grid; grid-template-columns: max-content 1fr; gap: 48px; padding: 8px 14px 24px; min-width: max-content; }
+  .col-title { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .frame { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; min-width: 170px; background: var(--cell); }
+  .frame.current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .frame .title { font-size: 12px; font-weight: 600; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+  .frame table { border-collapse: collapse; width: 100%; }
+  .frame td { padding: 3px 10px; font: 13px var(--mono); }
+  .frame td.name { text-align: right; color: var(--muted); }
+  .frame td.val { border-left: 1px solid var(--line); min-width: 60px; }
+  .frame tr.ret td.name { color: var(--next); }
+  .empty { color: var(--muted); font-style: italic; font-size: 12px; padding: 4px 10px; }
+  .heap-row { display: flex; gap: 40px; align-items: flex-start; margin-bottom: 18px; }
+  .obj { display: inline-flex; flex-direction: column; font: 13px var(--mono); }
+  .obj .kind { font: 11px -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--muted); margin-bottom: 2px; }
+  .obj .body { background: var(--box); border: 1px solid var(--line); border-radius: 6px; }
+  .obj.changed .body { border-color: var(--accent); }
+  .seq { display: flex; }
+  .seq .item { padding: 2px 10px 4px; border-left: 1px solid var(--line); text-align: center; min-width: 34px; }
+  .seq .item:first-child { border-left: 0; }
+  .seq .idx { font-size: 10px; color: var(--muted); display: block; }
+  .obj table { border-collapse: collapse; }
+  .obj td { padding: 3px 10px; border-top: 1px solid var(--line); }
+  .obj tr:first-child td { border-top: 0; }
+  .obj td + td { border-left: 1px solid var(--line); }
+  .obj .plain { padding: 4px 10px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+  .prim-str { color: var(--ran); }
+  svg#arrows { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  svg#arrows path { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: .85; }
+  body.embed header .edit-only, body.embed #editor { display: none !important; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; height: auto; } .panel { min-height: 320px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>DevPad Visualizer</h1>
+  <button id="edit-btn" class="edit-only" hidden>Edit code</button>
+  <button id="run-btn" class="primary edit-only">Visualize ▶</button>
+</header>
+<main>
+  <section class="panel">
+    <h2 id="code-title">Python code</h2>
+    <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <div id="code-view" hidden></div>
+    <div class="controls" id="controls" hidden>
+      <div class="row">
+        <button id="first" title="First step">«</button>
+        <button id="prev" title="Back (←)">‹ Back</button>
+        <input type="range" id="slider" min="0" value="0" aria-label="Step">
+        <button id="next" title="Forward (→)">Forward ›</button>
+        <button id="last" title="Last step">»</button>
+        <span id="step-label"></span>
+      </div>
+      <div class="legend"><span><b class="ran">➜</b> line that just ran</span><span><b class="next">➜</b> next line to run</span></div>
+      <div id="status"></div>
+    </div>
+    <h2>Printed output</h2>
+    <pre id="stdout"></pre>
+  </section>
+  <section class="panel right">
+    <h2>Frames and objects</h2>
+    <div id="state">
+      <div id="state-inner">
+        <div><div class="col-title">Frames</div><div id="frames"></div></div>
+        <div><div class="col-title">Objects</div><div id="heap"></div></div>
+      </div>
+      <svg id="arrows"><defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--accent);stroke:none"/></marker></defs></svg>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+// Plays back a trace from backend/app/runner (format described in tracer.py).
+// Embedding (e.g. an iPad web view): open index.html?embed=1 and call DevPadVisualizer.showTrace(trace).
+const SAMPLE = `class Node:
+    def __init__(self, value):
+        self.value = value
+        self.next = None
+
+def build(values):
+    head = None
+    for v in reversed(values):
+        node = Node(v)
+        node.next = head
+        head = node
+    return head
+
+def total(node):
+    if node is None:
+        return 0
+    return node.value + total(node.next)
+
+nums = [3, 1, 4]
+alias = nums
+head = build(nums)
+print("sum:", total(head))
+`;
+
+const $ = (id) => document.getElementById(id);
+let trace = null, index = 0;
+
+function esc(text) {
+  return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function valueHtml(v) {
+  if (!v) return "";
+  if (v.kind === "ref") return `<span class="dot" data-ref="${v.id}"></span>`;
+  const cls = /^['"]/.test(v.repr) ? "prim-str" : "";
+  return `<span class="${cls}">${esc(v.repr)}</span>`;
+}
+
+function pairsTable(pairs, nameIsValue) {
+  if (!pairs.length) return `<div class="empty">empty</div>`;
+  return `<table>${pairs.map(([k, v]) =>
+    `<tr><td class="name">${nameIsValue ? valueHtml(k) : esc(k)}</td><td class="val">${valueHtml(v)}</td></tr>`).join("")}</table>`;
+}
+
+function objectHtml(id, obj, changed) {
+  let kind, body;
+  const more = obj.more ? `<div class="plain empty">… ${obj.more} more</div>` : "";
+  switch (obj.type) {
+    case "list": case "tuple": case "set": case "frozenset":
+      kind = obj.type;
+      body = obj.items.length
+        ? `<div class="seq">${obj.items.map((v, i) =>
+            `<div class="item">${obj.type === "list" || obj.type === "tuple" ? `<span class="idx">${i}</span>` : ""}${valueHtml(v)}</div>`).join("")}</div>${more}`
+        : `<div class="plain empty">empty</div>`;
+      break;
+    case "dict":
+      kind = "dict"; body = pairsTable(obj.entries, true) + more; break;
+    case "instance":
+      kind = `${esc(obj.class)} instance`; body = pairsTable(obj.attrs); break;
+    case "class":
+      kind = `${esc(obj.name)} class`; body = pairsTable(obj.attrs); break;
+    case "function":
+      kind = "function"; body = `<div class="plain">${esc(obj.name)}(${esc(obj.params.join(", "))})</div>`; break;
+    case "module":
+      kind = "module"; body = `<div class="plain">${esc(obj.name)}</div>`; break;
+    default:
+      kind = esc(obj.class || "object"); body = `<div class="plain">${esc(obj.repr || "")}</div>`;
+  }
+  return `<div class="obj${changed ? " changed" : ""}" data-obj="${id}"><div class="kind">${kind}</div><div class="body">${body}</div></div>`;
+}
+
+function refsIn(obj) {
+  const out = [];
+  const add = (v) => { if (v && v.kind === "ref") out.push(String(v.id)); };
+  (obj.items || []).forEach(add);
+  (obj.entries || []).forEach(([k, v]) => { add(k); add(v); });
+  (obj.attrs || []).forEach(([, v]) => add(v));
+  return out;
+}
+
+// Python Tutor-style layout: every variable that points at a new object starts a row, and the objects reachable
+// from it continue that row to the right (so a linked list reads left to right).
+function layoutRows(step, rootValues) {
+  const placed = new Set(), rows = [];
+  for (const v of rootValues) {
+    if (!v || v.kind !== "ref" || placed.has(String(v.id))) continue;
+    const row = [], stack = [String(v.id)];
+    while (stack.length) {
+      const id = stack.shift();
+      if (placed.has(id) || !step.heap[id]) continue;
+      placed.add(id); row.push(id);
+      stack.unshift(...refsIn(step.heap[id]).filter((r) => !placed.has(r)));
+    }
+    if (row.length) rows.push(row);
+  }
+  return rows;
+}
+
+function renderCode() {
+  const lines = trace.code.split("\n");
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  $("code-view").innerHTML = lines.map((text, i) =>
+    `<div class="code-line" data-line="${i + 1}"><span class="mark"></span><span class="num">${i + 1}</span><span>${esc(text) || " "}</span></div>`
+  ).join("");
+}
+
+function render() {
+  const steps = trace.steps, total = steps.length;
+  const step = steps[index];
+  const atEnd = index === total - 1;
+
+  // Code arrows.
+  document.querySelectorAll(".code-line").forEach((el) => { el.className = "code-line"; el.querySelector(".mark").textContent = ""; });
+  const mark = (line, cls) => {
+    const el = document.querySelector(`.code-line[data-line="${line}"]`);
+    if (el) { el.classList.add(cls); el.querySelector(".mark").textContent = "➜"; }
+  };
+  if (step) {
+    if (index > 0) mark(steps[index - 1].line, "ran");
+    if (step.event === "line") mark(step.line, "next"); else mark(step.line, "ran");
+    const current = document.querySelector(".code-line.next, .code-line.ran");
+    if (current) current.scrollIntoView({ block: "nearest" });
+  }
+  if (atEnd && trace.error && trace.error.line) {
+    const el = document.querySelector(`.code-line[data-line="${trace.error.line}"]`);
+    if (el) el.classList.add("error-line");
+  }
+
+  // Controls and status.
+  $("slider").max = Math.max(0, total - 1); $("slider").value = index;
+  $("first").disabled = $("prev").disabled = index === 0;
+  $("next").disabled = $("last").disabled = index >= total - 1;
+  $("step-label").textContent = total ? `Step ${index + 1} of ${total}` : "No steps";
+  const status = $("status");
+  status.className = ""; status.textContent = "";
+  if (trace.error && (atEnd || !total)) {
+    status.className = "error";
+    status.textContent = `${trace.error.type}: ${trace.error.message}${trace.error.line ? ` (line ${trace.error.line})` : ""}`;
+  } else if (step && step.event === "exception") {
+    status.className = "error"; status.textContent = step.exception;
+  } else if (step && step.event === "call") {
+    status.className = "info"; status.textContent = `Calling ${step.stack[step.stack.length - 1].name}()`;
+  } else if (step && step.event === "return") {
+    status.className = "info";
+    status.textContent = step.stack.length ? `Returning from ${step.stack[step.stack.length - 1].name}()` : "Program finished";
+  }
+  $("stdout").textContent = step ? step.stdout : trace.stdout;
+
+  // Frames.
+  if (!step) { $("frames").innerHTML = ""; $("heap").innerHTML = ""; drawArrows(); return; }
+  let frames = `<div class="frame${step.stack.length ? "" : " current"}"><div class="title">Global frame</div>${pairsTable(step.globals)}</div>`;
+  step.stack.forEach((f, i) => {
+    const rows = f.vars.map(([k, v]) => `<tr><td class="name">${esc(k)}</td><td class="val">${valueHtml(v)}</td></tr>`);
+    if (f.return) rows.push(`<tr class="ret"><td class="name">Return value</td><td class="val">${valueHtml(f.return)}</td></tr>`);
+    frames += `<div class="frame${i === step.stack.length - 1 ? " current" : ""}"><div class="title">${esc(f.name)}</div>${
+      rows.length ? `<table>${rows.join("")}</table>` : `<div class="empty">no variables</div>`}</div>`;
+  });
+  $("frames").innerHTML = frames;
+
+  // Objects: everything reachable from a variable or return value.
+  const roots = step.globals.map(([, v]) => v);
+  step.stack.forEach((f) => { f.vars.forEach(([, v]) => roots.push(v)); if (f.return) roots.push(f.return); });
+  const prev = index > 0 ? steps[index - 1].heap : null;
+  $("heap").innerHTML = layoutRows(step, roots).map((row) =>
+    `<div class="heap-row">${row.map((id) => objectHtml(id, step.heap[id],
+      prev && JSON.stringify(prev[id]) !== JSON.stringify(step.heap[id]))).join("")}</div>`).join("") ||
+    `<div class="empty">no objects yet</div>`;
+  drawArrows();
+}
+
+function drawArrows() {
+  const svg = $("arrows"), box = $("state-inner");
+  svg.querySelectorAll("path.arrow").forEach((p) => p.remove());
+  const origin = box.getBoundingClientRect();
+  svg.setAttribute("width", box.scrollWidth); svg.setAttribute("height", box.scrollHeight);
+  for (const dot of box.querySelectorAll(".dot[data-ref]")) {
+    const target = box.querySelector(`.obj[data-obj="${dot.dataset.ref}"] .body`);
+    if (!target) continue;
+    const a = dot.getBoundingClientRect(), b = target.getBoundingClientRect();
+    const x1 = a.left + a.width / 2 - origin.left, y1 = a.top + a.height / 2 - origin.top;
+    let x2 = b.left - origin.left, y2 = b.top + Math.min(14, b.height / 2) - origin.top;
+    let d;
+    if (x2 > x1 + 20) {
+      const bend = Math.max(30, (x2 - x1) / 2);
+      d = `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2 - 2},${y2}`;
+    } else {   // target is to the left or straight below: come in from above
+      x2 = b.left + Math.min(20, b.width / 2) - origin.left; y2 = b.top - origin.top;
+      d = `M${x1},${y1} C${x1 + 40},${y1 - 40} ${x2},${y2 - 50} ${x2},${y2 - 2}`;
+    }
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("class", "arrow"); path.setAttribute("d", d); path.setAttribute("marker-end", "url(#head)");
+    svg.appendChild(path);
+  }
+}
+
+function go(i) {
+  if (!trace) return;
+  index = Math.max(0, Math.min(trace.steps.length - 1, i));
+  render();
+}
+
+function showTrace(t) {
+  trace = t; index = 0;
+  $("editor").hidden = true;
+  $("code-view").hidden = false;
+  $("controls").hidden = false;
+  $("edit-btn").hidden = false;
+  $("code-title").textContent = "Python code (step through it)";
+  renderCode();
+  render();
+}
+
+function showEditor() {
+  trace = null;
+  $("editor").hidden = false;
+  $("code-view").hidden = true;
+  $("controls").hidden = true;
+  $("edit-btn").hidden = true;
+  $("code-title").textContent = "Python code";
+  $("frames").innerHTML = $("heap").innerHTML = "";
+  $("stdout").textContent = "";
+  drawArrows();
+  $("editor").focus();
+}
+
+async function runCode() {
+  const btn = $("run-btn");
+  btn.disabled = true; btn.textContent = "Running…";
+  try {
+    const response = await fetch("api/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: $("editor").value }),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+    showTrace(data);
+  } catch (e) {
+    showTrace({ code: $("editor").value, steps: [], stdout: "", error: { type: "Couldn't run", message: e.message, line: null } });
+  } finally {
+    btn.disabled = false; btn.textContent = "Visualize ▶";
+  }
+}
+
+$("editor").value = localStorage.getItem("devpad-code") || SAMPLE;
+$("editor").addEventListener("input", () => localStorage.setItem("devpad-code", $("editor").value));
+$("editor").addEventListener("keydown", (e) => {
+  if (e.key === "Tab") {        // insert spaces instead of leaving the editor
+    e.preventDefault();
+    const el = e.target, s = el.selectionStart;
+    el.setRangeText("    ", s, el.selectionEnd, "end");
+    el.dispatchEvent(new Event("input"));
+  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    runCode();
+  }
+});
+$("run-btn").onclick = runCode;
+$("edit-btn").onclick = showEditor;
+$("first").onclick = () => go(0);
+$("prev").onclick = () => go(index - 1);
+$("next").onclick = () => go(index + 1);
+$("last").onclick = () => go(Infinity);
+$("slider").oninput = (e) => go(Number(e.target.value));
+document.addEventListener("keydown", (e) => {
+  if (!trace || e.target === $("editor")) return;
+  if (e.key === "ArrowRight") go(index + 1);
+  if (e.key === "ArrowLeft") go(index - 1);
+});
+window.addEventListener("resize", () => trace && drawArrows());
+if (new URLSearchParams(location.search).has("embed")) document.body.classList.add("embed");
+
+window.DevPadVisualizer = { showTrace, go };
+</script>
+</body>
+</html>

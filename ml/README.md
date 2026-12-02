@@ -104,9 +104,29 @@ To run on a free GPU, open `colab_train.ipynb` in Google Colab.
 - **WER**: the same for words. **exact**: share of lines read perfectly.
 - Validation and test use writers that never appear in training. Synthetic lines are only used for training.
 
+## Reading a whole page of code
+The model reads one line. `page_to_code.py` handles the rest:
+1. **Split into lines:** strokes whose middles are at about the same height form a line. Small marks (dots, commas,
+   dashes) are added to the nearest line afterwards, so they can't start a line of their own.
+2. **Read each line** with the model.
+3. **Indentation:** line starts close together (within about one letter height) count as the same level, and a line
+   is never more than one level deeper than the one above it. Each level becomes four spaces.
+
+`serve.py` runs this as a small web service for the backend:
+```
+python serve.py --model outputs/run1/best        # listens on http://127.0.0.1:8800
+```
+Then start the backend with `RECOGNIZER_URL=http://127.0.0.1:8800` and call
+`POST .../cells/{cell_id}/recognize`. Keep the service private: it has no sign-in, so only the backend should reach it.
+
+`tests/test_page_to_code.py` checks the line splitting, the indentation and the service with a fake model (no torch).
+It has not yet been tried with the real model on real handwritten pages.
+
 ## Limits
-- One line at a time. Splitting a page into lines is not written yet.
-- Indentation is not read: infer it from where the line starts on the page.
+- The line splitter expects roughly horizontal lines with some space between them. Lines that touch or slope
+  steeply can be merged.
+- Indentation comes from position only. It doesn't yet use the code itself (for example, that a line ending in `:`
+  should be followed by a deeper one).
 - The processor resizes every image to a square, so very long lines are squeezed. Keep lines short.
 
 ## Files
@@ -117,3 +137,4 @@ To run on a free GPU, open `colab_train.ipynb` in Google Colab.
 | `render_strokes.py` | API strokes to line image (same function for training and inference) |
 | `data.py`, `augment.py`, `ocr.py` | Manifest and dataset, distortions, model loading and scoring |
 | `colab_train.ipynb` | Baseline, first training run and comparison on a free Colab GPU |
+| `page_to_code.py`, `serve.py` | A whole page: split into lines, read, indent; and the service the backend calls |

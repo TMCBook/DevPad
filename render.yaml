@@ -1,0 +1,28 @@
+# Render Blueprint for the DevPad API. In Render: New > Blueprint, pick this repo, and fill in the values it asks for
+# (the ones marked `sync: false`). Secrets go into Render, never into this file. See backend/README.md, "Deploying".
+services:
+  - type: web
+    name: devpad-api
+    runtime: docker
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    plan: free
+    numInstances: 1            # the rate limiter keeps its counters in memory
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL      # Supabase session pooler string, postgresql+psycopg://...:5432/postgres
+        sync: false
+      - key: JWT_JWKS_URL      # https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json
+        sync: false
+      - key: JWT_ISSUER        # https://<project-ref>.supabase.co/auth/v1
+        sync: false
+      - key: JWT_AUDIENCE
+        value: authenticated
+      - key: CORS_ORIGINS      # your web origins, comma-separated (the iPad app doesn't need CORS)
+        sync: false
+      - key: ENABLE_DOCS
+        value: "0"
+      - key: RUNNER_ENABLED    # "1" lets signed-in users run code on this server; read backend/README.md first
+        value: "0"
+      - key: RECOGNIZER_URL    # where ml/serve.py runs, if anywhere; leave empty to turn handwriting reading off
+        sync: false

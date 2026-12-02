@@ -34,8 +34,39 @@ JWT_SECRET=<same secret> python scripts/smoke_test.py
 | `RATE_LIMIT_READ` / `RATE_LIMIT_WRITE` / `RATE_LIMIT_ANON` | `240` / `120` / `20` | Requests per minute |
 | `MAX_BODY_BYTES` | `5242880` | Larger request bodies get 413 |
 | `ENABLE_DOCS` | `1` | Set to `0` to hide `/docs`, `/redoc`, `/openapi.json` |
+| `RUNNER_ENABLED` | `0` | Set to `1` to turn on `POST /run` (read "Code runner" below first) |
+| `RUNNER_TIMEOUT_SECONDS` / `RUNNER_MAX_STEPS` / `RATE_LIMIT_RUN` | `5` / `1000` / `30` | Per run, and runs per minute per user |
+| `RECOGNIZER_URL` | - | Address of `ml/serve.py`, e.g. `http://127.0.0.1:8800`. Unset: `.../recognize` answers 503 |
+| `RATE_LIMIT_RECOGNIZE` | `20` | Recognitions per minute per user |
 
-If neither `JWT_JWKS_URL` nor `JWT_SECRET` is set, every data route answers 503 (it never runs open).
+If neither `JWT_JWKS_URL` nor `JWT_SECRET` is set, every data route answers 503 (it never runs open). If
+`JWT_JWKS_URL` is set, `JWT_ISSUER` and `JWT_AUDIENCE` must be set too, or the server refuses to start.
+
+## Code runner
+
+`POST /run` with `{"code": "...", "language": "python"}` runs the code and returns a step-by-step trace for the
+visualizer: every line, call and return, with each frame's variables, the objects they point to, and the printed
+output so far. `POST .../cells/{cell_id}/run` does the same for a saved Python code cell. Errors in the user's code
+(including syntax errors, infinite loops and timeouts) come back in a normal 200 answer, in the trace's `error`
+field. The trace format is described at the top of `app/runner/tracer.py`.
+
+Each run is a separate Python process with a time limit, a step limit (1,000), a memory limit (512 MB, Linux and
+macOS), no file writing (Linux and macOS), an empty environment and a throwaway working folder.
+
+**This is not a security sandbox.** The code can still read files the server can read and open network
+connections. That is why it is off by default. Turn it on (`RUNNER_ENABLED=1`) only on your own machine or for a
+small group you trust. Before opening it to strangers, run the runner in a locked-down container (no network,
+read-only file system, for example gVisor or a separate service), or run the code on the device instead: the tracer
+is standard-library Python, so it can also run in the browser or the iPad app with Pyodide.
+
+To try it without the backend, run `python visualizer/serve.py` from the repo root (see `visualizer/README.md`).
+
+## Handwriting recognition
+
+`POST .../cells/{cell_id}/recognize` sends the cell's pen strokes to the recognition service (`ml/serve.py`, set
+`RECOGNIZER_URL`) and returns `{"code": "...", "lines": [{"text": "...", "indent": 0}, ...]}`. Nothing is saved, so
+the app can show the result for the user to correct and then save it with `PATCH`. Add `?save=true` to store the
+result as the code cell's `code` straight away.
 
 ## Supabase
 
@@ -99,7 +130,8 @@ Use the **session pooler** connection string (port 5432); the transaction pooler
 Add the same SQL after any new table is created (for example by a future migration).
 
 ### Deploying on Render
-Render's screens may differ slightly from these steps.
+Render's screens may differ slightly from these steps. The quickest way is the Blueprint in `render.yaml` at the
+repo root: New > Blueprint, pick the repo and branch, and fill in the values it asks for. Or set it up by hand:
 1. New > Web Service, connect the GitHub repo, and pick the branch to deploy (`main` once the PR is merged).
 2. Root Directory `backend`, Runtime Docker (it uses `backend/Dockerfile`). One instance.
 3. Health check path `/health`.
@@ -109,7 +141,9 @@ Render's screens may differ slightly from these steps.
 6. Put the service URL in the iOS app's `DEVPAD_API_URL`. Free instances sleep when idle, so the first request can be slow.
 
 ## Known limitations
-- `JWT_ISSUER` and `JWT_AUDIENCE` are optional in code: if unset, those token checks are skipped. Set both in production.
+- With `JWT_SECRET` (HS256), `JWT_ISSUER` and `JWT_AUDIENCE` are still optional: if unset, those checks are skipped.
+  With `JWT_JWKS_URL` they are required.
+- The code runner is not a security sandbox (see "Code runner").
 - No migrations yet (tables are created on startup).
 - The body-size limit checks only the declared `Content-Length`; also cap size at the host.
 - Rate-limit counters are in memory (single instance only).
@@ -141,7 +175,7 @@ Folder -> Notebook -> Page -> Cell -> Stroke
 
 - A **cell** is a block on a page, with a fixed `kind`: `code` (the default: `code` + `language`, optionally
   with the strokes that represent it), `text` (typed text, kept in `code`, e.g. `language: "markdown"`), or
-  `ink` (freehand strokes). The API stores cells; it doesn't run code.
+  `ink` (freehand strokes). Python code cells can be run (see "Code runner").
 - A page has an optional `title` (up to 200 characters, empty = untitled), set on create or with `PATCH`.
 - Notebooks keep their pages in order (`page_order`); pages keep their cells in order (`cells`).
 - A notebook is created with one blank page and must always keep at least one. A page can have no cells.
@@ -154,6 +188,8 @@ Folder -> Notebook -> Page -> Cell -> Stroke
 | Pages | `GET/POST /notebooks/{id}/pages`, `GET/PATCH/DELETE /notebooks/{id}/pages/{page_id}` |
 | Cells | `GET/POST .../pages/{page_id}/cells`, `GET/PATCH/DELETE .../cells/{cell_id}` |
 | Strokes | `POST/PUT .../cells/{cell_id}/strokes`, `DELETE .../strokes/{stroke_id}` |
+| Run | `POST /run`, `POST .../cells/{cell_id}/run` |
+| Handwriting | `POST .../cells/{cell_id}/recognize` |
 
 - Reorder pages: `PATCH /notebooks/{id}` with the full new `page_order`.
 - Reorder cells: `PATCH .../pages/{page_id}` with the full new `cell_order`.
@@ -171,5 +207,6 @@ Folder -> Notebook -> Page -> Cell -> Stroke
 | `app/db.py` | Engine, session, `DB` dependency |
 | `app/models.py` | SQLAlchemy tables |
 | `app/schemas.py` | Pydantic request/response models |
-| `app/routes/` | One router per resource |
+| `app/routes/` | One router per resource, plus `run.py` and `recognize.py` |
+| `app/runner/` | Runs code in a separate process (`__init__.py`) and records each step (`tracer.py`) |
 | `tests/` | pytest suite |

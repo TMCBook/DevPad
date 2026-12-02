@@ -4,14 +4,15 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.config import CORS_ORIGINS, ENABLE_DOCS, MAX_BODY_BYTES
+from app.config import CORS_ORIGINS, ENABLE_DOCS, MAX_BODY_BYTES, check_auth_settings
 from app.db import engine
 from app.models import Base
-from app.routes import cells, folders, notebooks, pages
+from app.routes import cells, folders, notebooks, pages, recognize, run
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    check_auth_settings()
     Base.metadata.create_all(engine)  # TODO: switch to Alembic migrations once the schema settles
     yield
 
@@ -49,6 +50,8 @@ app.include_router(folders.router)
 app.include_router(notebooks.router)
 app.include_router(pages.router)
 app.include_router(cells.router)
+app.include_router(run.router)
+app.include_router(recognize.router)
 
 
 @app.get("/health")
