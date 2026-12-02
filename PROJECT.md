@@ -1,6 +1,6 @@
 # DevPad: roadmap, changelog and architecture
 
-Last updated 2026-11-16. One document with three sections:
+Last updated 2026-12-02. One document with three sections:
 
 1. [Roadmap](#1-roadmap): where the project stands and what to do next
 2. [Changelog](#2-changelog): what has changed so far
@@ -17,6 +17,12 @@ Current goal: a **team demo / class project** (works for a handful of people; sp
   rate and size limits, page titles, cell kinds (`code` / `text` / `ink`). 46 unit tests pass. See [backend/README.md](backend/README.md).
 - **Postgres:** the smoke test passed (53 of 53) against the Supabase Postgres database with a real Supabase sign-in
   (2026-11-13). Row-level security was enabled on the five tables.
+- **Code runner and visualizer** (branch `feature/code-runner-visualizer`, 2026-12-02): `backend/app/runner/` runs Python
+  in a separate process and records every step; `POST /run` and `POST .../cells/{id}/run` return the trace (off unless
+  `RUNNER_ENABLED=1`, since it is not a security sandbox). `visualizer/` is a Python Tutor-style viewer; try it with
+  `python visualizer/serve.py`. 70 backend tests pass.
+- **Handwriting to code** (same branch, on top of `ml-trocr`): `ml/page_to_code.py` splits a page into lines and works out
+  indentation; `ml/serve.py` serves it to the backend's `POST .../cells/{id}/recognize`. Tested with a fake model only.
 - **iOS integration** (`ios-integration` branch): API client, Supabase sign-in and wired-up views. **Never compiled** (written on
   a PC without Swift), so expect compile errors on the first Xcode build. See [demo/README.md](demo/README.md).
 - **Not done yet:** nothing is deployed, the iOS code has never been built, and the RLS read-back check (create a record, read
@@ -33,6 +39,10 @@ Current goal: a **team demo / class project** (works for a handful of people; sp
 | Xcode builds | The frontend developer builds and fixes the Swift |
 
 ## Next steps, in order
+**Added 2026-12-02:** try handwriting-to-code with the real model on real handwritten pages; decide where code runs for
+real users (a locked-down container, or on the device with Pyodide); show the visualizer in the iPad app (web view, see
+`visualizer/README.md`). Deploying can use `render.yaml` (New > Blueprint in Render).
+
 1. **Merge the backend.** Done (PRs #1 and #2). Still to do: tell Felix that his `tables` branch was merged with `backend-api`
    (his `store.py` sketch is superseded by `backend/app/models.py`; it is still in history at commit `1586296`).
 2. **Test on Postgres. Done 2026-11-13** (53 of 53 passed). Point `DATABASE_URL` at the Supabase database and run
@@ -52,8 +62,10 @@ Current goal: a **team demo / class project** (works for a handful of people; sp
 7. **Later:** images and attachments (Supabase Storage), search across notebooks, offline editing and sync.
 
 ## Known risks and gaps
-- Server accepts missing issuer/audience settings: if `JWT_ISSUER` / `JWT_AUDIENCE` are unset, those checks are skipped.
-  Set both in production. Planned fix: refuse to start when `JWT_JWKS_URL` is set without them.
+- Issuer/audience: the server now refuses to start when `JWT_JWKS_URL` is set without `JWT_ISSUER` and `JWT_AUDIENCE`.
+  With `JWT_SECRET` they are still optional.
+- The code runner limits time, steps, memory and output, but user code can still read files and use the network.
+  Keep `RUNNER_ENABLED` off on a public server until it runs in a sandbox.
 - No database migrations yet. Schema changes mean recreating tables.
 - The request-size limit only checks the declared `Content-Length`. Also cap request size at the host.
 - The rate limiter keeps counters in memory, so run a single instance until it moves to Redis.
@@ -71,6 +83,14 @@ export to PDF.
 # 2. Changelog
 
 Most recent first. Commit ids are from the shared repo `yuchan-chung1964/DevPad`.
+
+## 2026-12-02: code runner, visualizer, handwriting to code (`feature/code-runner-visualizer`)
+- `backend/app/runner/`: `tracer.py` (records lines, calls, returns, exceptions, frames, objects and output; standard
+  library only) and `run_code` (separate process, 5 s, 1,000 steps, 512 MB, no file writing on Linux).
+- `POST /run` and `POST .../cells/{id}/run` (`RUNNER_ENABLED`, own rate limit); `POST .../cells/{id}/recognize`
+  (`RECOGNIZER_URL`); startup check for issuer and audience. 24 new tests (70 in all).
+- `visualizer/`: `index.html` (viewer) and `serve.py` (local server, no install).
+- `ml/page_to_code.py` and `ml/serve.py`, with 9 tests. `render.yaml` Render Blueprint.
 
 ## 2026-11-16: documentation merged into one file
 - `ROADMAP.md` and `CHANGELOG.md` were combined with a new architecture write-up into this file, `PROJECT.md`.
