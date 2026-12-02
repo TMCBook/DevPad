@@ -27,12 +27,16 @@ def _limit_child():  # Linux and macOS only: runs in the child just before Pytho
 
 
 def _failure(code: str, kind: str, message: str) -> dict:
-    return {"code": code, "steps": [], "stdout": "", "truncated": False,
-            "error": {"type": kind, "message": message, "line": None}}
+    return {"code": code, "block": "1", "blocks": {"1": {"label": "This block", "code": code}}, "steps": [],
+            "stdout": "", "truncated": False, "error": {"type": kind, "message": message, "line": None, "block": "1"}}
 
 
-def run_code(code: str, *, timeout: float = DEFAULT_TIMEOUT_SECONDS, max_steps: int = DEFAULT_MAX_STEPS) -> dict:
-    """Run Python `code` and return its trace (the format is described in tracer.py)."""
+def run_code(code: str, *, history: list[str] | None = None, timeout: float = DEFAULT_TIMEOUT_SECONDS,
+             max_steps: int = DEFAULT_MAX_STEPS) -> dict:
+    """Run Python `code` and return its trace (the format is described in tracer.py).
+
+    `history` is the code of the blocks run before it on the same page. They run first, without being recorded, so
+    `code` sees their variables. The time limit covers them too."""
     env = {"PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"}
     if os.name == "nt":
         env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", r"C:\Windows")   # Python can't start without it
@@ -40,7 +44,7 @@ def run_code(code: str, *, timeout: float = DEFAULT_TIMEOUT_SECONDS, max_steps: 
         try:
             done = subprocess.run(
                 [sys.executable, "-I", "-B", str(TRACER)],
-                input=json.dumps({"code": code, "max_steps": max_steps}).encode(),
+                input=json.dumps({"code": code, "history": history or [], "max_steps": max_steps}).encode(),
                 capture_output=True, timeout=timeout, cwd=workdir, env=env,
                 preexec_fn=_limit_child if os.name == "posix" else None,
             )

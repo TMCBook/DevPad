@@ -65,12 +65,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def _run(self):
         try:
-            code = self._body()["code"]
-        except (ValueError, KeyError, TypeError):
-            return self._json(400, {"detail": 'Send {"code": "..."}'})
-        if not isinstance(code, str) or len(code) > MAX_CODE_CHARS:
-            return self._json(400, {"detail": f"Code must be text of at most {MAX_CODE_CHARS} characters"})
-        self._json(200, run_code(code))
+            body = self._body()
+            code, history = body["code"], body.get("history") or []
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return self._json(400, {"detail": 'Send {"code": "...", "history": ["...", ...]}'})
+        if not isinstance(code, str) or not isinstance(history, list) or not all(isinstance(h, str) for h in history):
+            return self._json(400, {"detail": "code must be text and history a list of texts"})
+        if len(code) + sum(len(h) for h in history) > MAX_CODE_CHARS:
+            return self._json(400, {"detail": f"Code (with earlier blocks) can be at most {MAX_CODE_CHARS} characters"})
+        self._json(200, run_code(code, history=history))
 
     def _recognize(self):
         try:

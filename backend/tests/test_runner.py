@@ -1,6 +1,6 @@
 """The code runner: tracer.py on its own (fast, in this process) and run_code (a real subprocess)."""
 from app.runner import run_code
-from app.runner.tracer import trace
+from app.runner.tracer import Session, trace
 
 
 def heap_object(step, value):
@@ -64,7 +64,8 @@ def test_recursion_shows_one_frame_per_call():
 
 def test_errors_are_reported_with_their_line():
     result = trace("x = 1\ny = x / 0\n")
-    assert result["error"] == {"type": "ZeroDivisionError", "message": "division by zero", "line": 2}
+    assert result["error"] == {"type": "ZeroDivisionError", "message": "division by zero", "line": 2,
+                               "block": result["block"]}
     assert any(s["event"] == "exception" for s in result["steps"])
     assert trace("x = (\n")["error"]["type"] == "SyntaxError"
 
@@ -87,6 +88,46 @@ def test_long_lists_are_shortened():
     last = trace("a = list(range(500))\n")["steps"][-1]
     obj = heap_object(last, var(last["globals"], "a"))
     assert len(obj["items"]) == 50 and obj["more"] == 450
+
+
+def test_blocks_in_a_session_share_variables():
+    session = Session()
+    first = session.run("x = 5\nnums = [1, 2]\n", label="Block A")
+    assert first["error"] is None
+    second = session.run("nums.append(x)\nprint(x + 1)\n", label="Block B")
+    assert second["error"] is None and second["stdout"] == "6\n"
+    last = second["steps"][-1]
+    assert var(last["globals"], "x") == {"kind": "prim", "repr": "5"}           # made by the earlier block
+    assert len(heap_object(last, var(last["globals"], "nums"))["items"]) == 3
+    assert second["block"] == "2" and second["blocks"] == {"2": {"label": "Block B", "code": "nums.append(x)\nprint(x + 1)\n"}}
+    assert Session().run("print(x)")["error"]["type"] == "NameError"           # a new session is a restart
+
+
+def test_calling_a_function_from_an_earlier_block_shows_that_blocks_code():
+    session = Session()
+    session.run("def double(n):\n    return n * 2\n", label="Block A")
+    result = session.run("y = double(4)\n", label="Block B")
+    assert result["error"] is None
+    inside = [s for s in result["steps"] if s["stack"]]
+    assert inside and all(s["block"] == "1" for s in inside)               # the function's lines are in block 1
+    assert {s["line"] for s in inside} == {1, 2}
+    assert result["blocks"]["1"] == {"label": "Block A", "code": "def double(n):\n    return n * 2\n"}
+    assert result["steps"][0]["block"] == "2"
+
+
+def test_errors_say_which_block_they_happened_in():
+    session = Session()
+    session.run("def broken():\n    return 1 / 0\n")
+    result = session.run("x = 1\nbroken()\n")
+    assert result["error"] == {"type": "ZeroDivisionError", "message": "division by zero", "line": 2, "block": "1"}
+    assert "1" in result["blocks"]
+
+
+def test_history_replays_earlier_blocks_without_recording_them():
+    result = trace("print(total)\n", history=["total = 0", "for n in [1, 2, 3]:\n    total += n\nprint('hidden')", "1/0"])
+    assert result["error"] is None
+    assert result["stdout"] == "6\n"                                       # earlier output and errors aren't shown
+    assert all(s["block"] == result["block"] for s in result["steps"])
 
 
 def test_run_code_in_a_subprocess():

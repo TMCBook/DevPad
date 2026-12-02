@@ -89,6 +89,14 @@ export to PDF.
 
 Most recent first. Commit ids are from the shared repo `yuchan-chung1964/DevPad`.
 
+## 2026-12-02: blocks share variables
+- `tracer.py`: a `Session` keeps a page's variables between runs (like Jupyter); each step and error says which block
+  it is in, and the trace carries the code of earlier blocks it steps into. `trace(..., history=[...])` replays earlier
+  blocks for the server, which keeps nothing between requests.
+- `POST /run` takes `history`; `POST .../cells/{id}/run` uses the Python code cells above it on the page.
+- Playground: a page of code blocks with Run on each and a Restart button. In-browser runs keep a session per page in
+  the worker and rebuild it from the run history if the worker had to be stopped. 76 backend tests pass.
+
 ## 2026-12-02: code runner, visualizer, handwriting to code (`feature/code-runner-visualizer`)
 - `backend/app/runner/`: `tracer.py` (records lines, calls, returns, exceptions, frames, objects and output; standard
   library only) and `run_code` (separate process, 5 s, 1,000 steps, 512 MB, no file writing on Linux).

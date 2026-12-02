@@ -57,6 +57,23 @@ def test_run_a_saved_cell(client, other_client, page_url, runner_on):
     assert client.post(f"{page_url}/cells/{js['id']}/run").status_code == 400
 
 
+def test_run_with_earlier_blocks(client, runner_on):
+    body = client.post("/run", json={"code": "print(x * 2)", "history": ["x = 1", "x = x + 20"]}).json()
+    assert body["error"] is None and body["stdout"] == "42\n"
+    too_long = ["x" * 15_000, "y" * 6_000]
+    assert client.post("/run", json={"code": "pass", "history": too_long}).status_code == 413
+
+
+def test_a_saved_cell_sees_the_code_cells_above_it(client, page_url, runner_on):
+    first = client.post(f"{page_url}/cells", json={"code": "total = 10"}).json()
+    client.post(f"{page_url}/cells", json={"kind": "text", "code": "notes in between"})
+    client.post(f"{page_url}/cells", json={"language": "javascript", "code": "let total = 0"})
+    last = client.post(f"{page_url}/cells", json={"code": "print(total + 1)"}).json()
+    client.post(f"{page_url}/cells", json={"code": "total = 999"})            # below: not run first
+    assert client.post(f"{page_url}/cells/{last['id']}/run").json()["stdout"] == "11\n"
+    assert client.post(f"{page_url}/cells/{first['id']}/run").json()["error"] is None
+
+
 # ---------- recognize ----------
 
 @pytest.fixture

@@ -91,7 +91,18 @@
   #canvas { flex: 1; width: 100%; min-height: 0; touch-action: none; cursor: crosshair; background: var(--panel); border-top: 1px solid var(--line); }
   .note { margin: 8px 14px 0; padding: 8px 10px; border-radius: 8px; background: var(--box); font-size: 13px; }
   .note.error { background: var(--error); }
-  body.embed header .edit-only, body.embed .edit-only, body.embed #editor, body.embed #pad { display: none !important; }
+  #blocks-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .blocks-tools { display: flex; gap: 6px; align-items: center; padding: 8px 14px; flex-wrap: wrap; }
+  .blocks-tools .hint { font-size: 12px; color: var(--muted); }
+  #blocks { flex: 1; overflow: auto; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .block { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--cell); }
+  .block-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); }
+  .block-head .spacer { flex: 1; }
+  .block-label { font-size: 12px; font-weight: 600; color: var(--muted); }
+  .ran-badge { font-size: 11px; color: var(--ran); border: 1px solid var(--ran); border-radius: 999px; padding: 0 6px; }
+  .block-head button { padding: 3px 10px; font-size: 13px; }
+  .block textarea { width: 100%; display: block; border: 0; resize: vertical; padding: 8px 12px; font: 14px/1.5 var(--mono); background: var(--panel); color: var(--ink); outline: none; tab-size: 4; }
+  body.embed header .edit-only, body.embed .edit-only, body.embed #blocks-view, body.embed #pad { display: none !important; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; height: auto; } .panel { min-height: 320px; } }
 </style>
 </head>
@@ -102,8 +113,7 @@
     <option value="server">Run on this computer</option>
     <option value="browser">Run in the browser (Pyodide)</option>
   </select>
-  <button id="edit-btn" class="edit-only" hidden>Edit code</button>
-  <button id="run-btn" class="primary edit-only">Visualize ▶</button>
+  <button id="edit-btn" class="edit-only" hidden>‹ Back to blocks</button>
 </header>
 <main>
   <section class="panel">
@@ -126,7 +136,14 @@
       <canvas id="canvas"></canvas>
     </div>
     <div id="type-note" class="note" hidden></div>
-    <textarea id="editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <div id="blocks-view">
+      <div class="blocks-tools">
+        <button id="add-block">+ Add block</button>
+        <button id="restart-btn" title="Forget every variable, as if no block had run">Restart</button>
+        <span id="session-info" class="hint"></span>
+      </div>
+      <div id="blocks"></div>
+    </div>
     <div id="code-view" hidden></div>
     <div class="controls" id="controls" hidden>
       <div class="row">
@@ -158,30 +175,6 @@
 "use strict";
 // Plays back a trace from backend/app/runner (format described in tracer.py).
 // Embedding (e.g. an iPad web view): open index.html?embed=1 and call DevPadVisualizer.showTrace(trace).
-const SAMPLE = `class Node:
-    def __init__(self, value):
-        self.value = value
-        self.next = None
-
-def build(values):
-    head = None
-    for v in reversed(values):
-        node = Node(v)
-        node.next = head
-        head = node
-    return head
-
-def total(node):
-    if node is None:
-        return 0
-    return node.value + total(node.next)
-
-nums = [3, 1, 4]
-alias = nums
-head = build(nums)
-print("sum:", total(head))
-`;
-
 const $ = (id) => document.getElementById(id);
 let trace = null, index = 0;
 
@@ -256,32 +249,46 @@ function layoutRows(step, rootValues) {
   return rows;
 }
 
-function renderCode() {
-  const lines = trace.code.split("\n");
+// A trace can step into code from an earlier block (a function defined there), so the code shown follows the step.
+let shownBlock = null;
+
+function blockLabel(key) {
+  return (trace.blocks && trace.blocks[key] && trace.blocks[key].label) || "This block";
+}
+
+function renderCode(key) {
+  shownBlock = key;
+  const source = trace.blocks && trace.blocks[key] ? trace.blocks[key].code : trace.code;
+  const lines = source.split("\n");
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
   $("code-view").innerHTML = lines.map((text, i) =>
     `<div class="code-line" data-line="${i + 1}"><span class="mark"></span><span class="num">${i + 1}</span><span>${esc(text) || " "}</span></div>`
   ).join("");
+  $("code-title").textContent = key === trace.block || !trace.block
+    ? `${blockLabel(key)}: step through it`
+    : `${blockLabel(key)} (called from ${blockLabel(trace.block)})`;
 }
 
 function render() {
   const steps = trace.steps, total = steps.length;
   const step = steps[index];
   const atEnd = index === total - 1;
+  const key = step ? (step.block || trace.block) : ((trace.error && trace.error.block) || trace.block);
+  if (key !== shownBlock) renderCode(key);
 
-  // Code arrows.
+  // Code arrows (the previous step's arrow only if it was in the same block).
   document.querySelectorAll(".code-line").forEach((el) => { el.className = "code-line"; el.querySelector(".mark").textContent = ""; });
   const mark = (line, cls) => {
     const el = document.querySelector(`.code-line[data-line="${line}"]`);
     if (el) { el.classList.add(cls); el.querySelector(".mark").textContent = "➜"; }
   };
   if (step) {
-    if (index > 0) mark(steps[index - 1].line, "ran");
+    if (index > 0 && (steps[index - 1].block || trace.block) === key) mark(steps[index - 1].line, "ran");
     if (step.event === "line") mark(step.line, "next"); else mark(step.line, "ran");
     const current = document.querySelector(".code-line.next, .code-line.ran");
     if (current) current.scrollIntoView({ block: "nearest" });
   }
-  if (atEnd && trace.error && trace.error.line) {
+  if (atEnd && trace.error && trace.error.line && (trace.error.block || trace.block) === key) {
     const el = document.querySelector(`.code-line[data-line="${trace.error.line}"]`);
     if (el) el.classList.add("error-line");
   }
@@ -295,7 +302,8 @@ function render() {
   status.className = ""; status.textContent = "";
   if (trace.error && (atEnd || !total)) {
     status.className = "error";
-    status.textContent = `${trace.error.type}: ${trace.error.message}${trace.error.line ? ` (line ${trace.error.line})` : ""}`;
+    const where = trace.error.block && trace.error.block !== trace.block ? ` in ${blockLabel(trace.error.block)}` : "";
+    status.textContent = `${trace.error.type}: ${trace.error.message}${trace.error.line ? ` (line ${trace.error.line}${where})` : ""}`;
   } else if (step && step.event === "exception") {
     status.className = "error"; status.textContent = step.exception;
   } else if (step && step.event === "call") {
@@ -365,14 +373,13 @@ let tab = localStorage.getItem("devpad-tab") || "type";
 function setMode(mode) {
   const viewing = mode === "view";
   $("pad").hidden = viewing || tab !== "write";
-  $("editor").hidden = viewing || tab !== "type";
+  $("blocks-view").hidden = viewing || tab !== "type";
   $("type-note").hidden = viewing || tab !== "type" || !$("type-note").textContent;
   $("tabs").hidden = viewing;
   $("code-view").hidden = !viewing;
   $("controls").hidden = !viewing;
   $("edit-btn").hidden = !viewing;
-  $("run-btn").hidden = viewing || tab === "write";
-  $("code-title").textContent = viewing ? "Python code (step through it)" : tab === "write" ? "Write your code" : "Python code";
+  if (!viewing) $("code-title").textContent = tab === "write" ? "Write your code" : "Code blocks";
   document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
   if (!viewing && tab === "write") resizeCanvas();
 }
@@ -381,13 +388,11 @@ function selectTab(name) {
   tab = name;
   localStorage.setItem("devpad-tab", name);
   setMode("edit");
-  if (name === "type") $("editor").focus();
 }
 
 function showTrace(t) {
-  trace = t; index = 0;
+  trace = t; index = 0; shownBlock = null;
   setMode("view");
-  renderCode();
   render();
 }
 
@@ -430,47 +435,147 @@ function stopWorker() {
   pendingRuns.clear();
 }
 
-async function runInBrowser(code) {
+function failedTrace(code, label, type, message) {
+  return { code, block: "x", blocks: { x: { label, code } }, steps: [], stdout: "", truncated: false,
+           error: { type, message, line: null, block: "x" } };
+}
+
+// The browser keeps each page's variables in the worker (a "session"). If the worker had to be thrown away (a run
+// that never finished), the session is rebuilt by quietly re-running `history`: the blocks run since Restart.
+async function runInBrowser(code, label, history, onStatus) {
   if (!worker) startWorker();
-  $("run-btn").textContent = "Loading Python…";
+  onStatus("Loading Python…");
   await workerReady;                       // the first run downloads Python (about 10 MB); later runs start at once
-  $("run-btn").textContent = "Running…";
+  onStatus("Running…");
   const id = nextRunId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {       // code that never finishes: throw the whole worker away
       pendingRuns.delete(id);
       stopWorker();
-      resolve({ code, steps: [], stdout: "", truncated: false,
-                error: { type: "Timeout", message: `Stopped after ${BROWSER_TIMEOUT_MS / 1000} seconds`, line: null } });
+      resolve(failedTrace(code, label, "Timeout", `Stopped after ${BROWSER_TIMEOUT_MS / 1000} seconds`));
     }, BROWSER_TIMEOUT_MS);
     pendingRuns.set(id, {
       resolve: (t) => { clearTimeout(timer); resolve(t); },
       reject: (e) => { clearTimeout(timer); reject(e); },
     });
-    worker.postMessage({ type: "run", id, code, maxSteps: 1000 });
+    worker.postMessage({ type: "run", id, session: page.session, label, code, history, maxSteps: 1000 });
   });
 }
 
-async function runOnServer(code) {
+// The server keeps nothing between runs, so every run sends the earlier blocks' code along.
+async function runOnServer(code, label, history) {
   const response = await fetch("api/run", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, history }),
   });
   const data = await response.json();
   if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
+  if (data.blocks && data.blocks[data.block]) data.blocks[data.block].label = label;
   return data;
 }
 
-async function runCode() {
-  const btn = $("run-btn"), code = $("editor").value;
-  btn.disabled = true; btn.textContent = "Running…";
-  try {
-    showTrace($("run-where").value === "browser" ? await runInBrowser(code) : await runOnServer(code));
-  } catch (e) {
-    showTrace({ code, steps: [], stdout: "", error: { type: "Couldn't run", message: e.message, line: null } });
-  } finally {
-    btn.disabled = false; btn.textContent = "Visualize ▶";
+// ---------- code blocks on a "page": they share variables until Restart ----------
+const SAMPLE_BLOCKS = [
+  `nums = [3, 1, 4]\nalias = nums\n\ndef total(values):\n    s = 0\n    for v in values:\n        s = s + v\n    return s\n`,
+  `nums.append(5)\nprint("sum:", total(nums))\n`,
+];
+const page = {
+  blocks: JSON.parse(localStorage.getItem("devpad-blocks") || "null") || SAMPLE_BLOCKS.map((code) => ({ code })),
+  session: crypto.randomUUID(),
+  history: [],                 // {code, label} of the blocks run since Restart, oldest first
+};
+
+// Replayed blocks come back labelled "Earlier block N"; show the name the user knows ("Block 1").
+function relabel(result) {
+  for (const block of Object.values(result.blocks || {})) {
+    const match = /^Earlier block (\d+)$/.exec(block.label);
+    if (match && page.history[Number(match[1]) - 1]) block.label = page.history[Number(match[1]) - 1].label;
   }
+  return result;
 }
+
+function saveBlocks() { localStorage.setItem("devpad-blocks", JSON.stringify(page.blocks)); }
+
+function renderBlocks() {
+  $("blocks").innerHTML = page.blocks.map((b, i) => `
+    <div class="block" data-i="${i}">
+      <div class="block-head">
+        <span class="block-label">Block ${i + 1}</span>${b.ran ? `<span class="ran-badge">ran</span>` : ""}
+        <span class="spacer"></span>
+        <button class="primary run-block" title="Run this block (Ctrl+Enter)">Run ▶</button>
+        <button class="delete-block" title="Delete this block" aria-label="Delete block ${i + 1}">✕</button>
+      </div>
+      <textarea spellcheck="false" autocapitalize="off" autocomplete="off" rows="${Math.min(14, Math.max(3, b.code.split("\n").length + 1))}">${esc(b.code)}</textarea>
+    </div>`).join("");
+  const runs = page.history.length;
+  $("session-info").textContent = runs
+    ? `${runs} run${runs === 1 ? "" : "s"} since Restart: blocks see each other's variables`
+    : "Variables are shared between blocks, in the order you run them";
+}
+
+function addBlock(code = "") {
+  page.blocks.push({ code });
+  saveBlocks(); renderBlocks();
+  const areas = document.querySelectorAll("#blocks textarea");
+  areas[areas.length - 1].focus();
+}
+
+function restart() {
+  if (worker) worker.postMessage({ type: "reset", session: page.session });
+  page.session = crypto.randomUUID();
+  page.history = [];
+  page.blocks.forEach((b) => { delete b.ran; });
+  renderBlocks();
+}
+
+async function runBlock(i) {
+  const block = page.blocks[i], label = `Block ${i + 1}`;
+  const button = document.querySelector(`.block[data-i="${i}"] .run-block`);
+  const onStatus = (text) => { if (button) button.textContent = text; };
+  document.querySelectorAll(".run-block").forEach((b) => { b.disabled = true; });
+  onStatus("Running…");
+  let result;
+  try {
+    const history = page.history.map((h) => h.code);
+    result = relabel($("run-where").value === "browser"
+      ? await runInBrowser(block.code, label, history, onStatus)
+      : await runOnServer(block.code, label, history));
+    if (!(result.error && result.error.type === "Timeout")) {   // a stopped run left nothing behind to remember
+      page.history.push({ code: block.code, label });
+      block.ran = true;
+    }
+  } catch (e) {
+    result = failedTrace(block.code, label, "Couldn't run", e.message);
+  }
+  renderBlocks();
+  showTrace(result);
+}
+
+$("blocks").addEventListener("input", (e) => {
+  const i = Number(e.target.closest(".block").dataset.i);
+  page.blocks[i].code = e.target.value;
+  saveBlocks();
+});
+$("blocks").addEventListener("keydown", (e) => {
+  if (e.target.tagName !== "TEXTAREA") return;
+  if (e.key === "Tab") {        // insert spaces instead of leaving the block
+    e.preventDefault();
+    const el = e.target, s = el.selectionStart;
+    el.setRangeText("    ", s, el.selectionEnd, "end");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    runBlock(Number(e.target.closest(".block").dataset.i));
+  }
+});
+$("blocks").addEventListener("click", (e) => {
+  const block = e.target.closest(".block");
+  if (!block) return;
+  const i = Number(block.dataset.i);
+  if (e.target.closest(".run-block")) runBlock(i);
+  if (e.target.closest(".delete-block")) { page.blocks.splice(i, 1); saveBlocks(); renderBlocks(); }
+});
+$("add-block").onclick = () => addBlock();
+$("restart-btn").onclick = restart;
 
 // ---------- handwriting pad: strokes in the API's format, read by ml/serve.py through serve.py ----------
 const LINE_SPACING = 48;
@@ -551,11 +656,10 @@ async function readHandwriting() {
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-    $("editor").value = data.code;
-    localStorage.setItem("devpad-code", data.code);
     note.className = "note";
-    note.textContent = `Read ${data.lines.length} line${data.lines.length === 1 ? "" : "s"} from your handwriting. Fix any mistakes, then press Visualize.`;
+    note.textContent = `Read ${data.lines.length} line${data.lines.length === 1 ? "" : "s"} from your handwriting into a new block. Fix any mistakes, then press Run.`;
     selectTab("type");
+    addBlock(data.code);
   } catch (e) {
     $("pad-note").textContent = `Couldn't read the handwriting: ${e.message}`;
     $("pad-note").hidden = false;
@@ -567,19 +671,7 @@ async function readHandwriting() {
 $("read-btn").onclick = readHandwriting;
 
 // ---------- startup ----------
-$("editor").value = localStorage.getItem("devpad-code") || SAMPLE;
-$("editor").addEventListener("input", () => localStorage.setItem("devpad-code", $("editor").value));
-$("editor").addEventListener("keydown", (e) => {
-  if (e.key === "Tab") {        // insert spaces instead of leaving the editor
-    e.preventDefault();
-    const el = e.target, s = el.selectionStart;
-    el.setRangeText("    ", s, el.selectionEnd, "end");
-    el.dispatchEvent(new Event("input"));
-  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-    runCode();
-  }
-});
-$("run-btn").onclick = runCode;
+renderBlocks();
 $("edit-btn").onclick = showEditor;
 $("first").onclick = () => go(0);
 $("prev").onclick = () => go(index - 1);
@@ -591,7 +683,7 @@ $("run-where").value = localStorage.getItem("devpad-run-where") || "server";
 $("run-where").onchange = (e) => localStorage.setItem("devpad-run-where", e.target.value);
 document.addEventListener("keydown", (e) => {
   if (!trace && tab === "write" && e.key === "z" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("undo-btn").click(); return; }
-  if (!trace || e.target === $("editor")) return;
+  if (!trace || e.target.tagName === "TEXTAREA") return;
   if (e.key === "ArrowRight") go(index + 1);
   if (e.key === "ArrowLeft") go(index - 1);
 });

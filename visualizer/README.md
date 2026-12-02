@@ -12,11 +12,14 @@ python visualizer/serve.py
 
 Open <http://127.0.0.1:8765>.
 
-- **Type** tab: write code (or keep the sample) and press **Visualize** (or Ctrl+Enter).
+- **Type** tab: a page of **code blocks**. Press **Run** on a block (or Ctrl+Enter in it) to run it and step
+  through it. Blocks share variables in the order you run them, like Jupyter: run Block 1, then Block 2 can use
+  what Block 1 made. **Restart** forgets every variable. When a block calls a function from an earlier block, the
+  viewer shows that block's code while it runs.
 - **Write** tab: write code with a pen, touchscreen or mouse, one line of code per ruled line, and press
-  **Read handwriting**. The code it read appears in the Type tab to correct before you run it. This needs the
+  **Read handwriting**. The code it read appears as a new block in the Type tab, to correct before you run it. This needs the
   recognition service running too (see below).
-- Step with the buttons, the slider, or the left and right arrow keys. **Edit code** goes back.
+- Step with the buttons, the slider, or the left and right arrow keys. **Back to blocks** goes back.
 - **Run on this computer** uses the backend's runner (`backend/app/runner`) through `serve.py`. **Run in the
   browser** runs the same tracer inside the page with Pyodide (Python for the browser), so no server runs the code;
   the first run downloads Python (about 10 MB, needs internet) and later runs start at once.

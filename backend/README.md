@@ -44,9 +44,14 @@ If neither `JWT_JWKS_URL` nor `JWT_SECRET` is set, every data route answers 503 
 
 ## Code runner
 
-`POST /run` with `{"code": "...", "language": "python"}` runs the code and returns a step-by-step trace for the
-visualizer: every line, call and return, with each frame's variables, the objects they point to, and the printed
-output so far. `POST .../cells/{cell_id}/run` does the same for a saved Python code cell. Errors in the user's code
+`POST /run` with `{"code": "...", "history": ["...", ...], "language": "python"}` runs the code and returns a
+step-by-step trace for the visualizer: every line, call and return, with each frame's variables, the objects they
+point to, and the printed output so far. `POST .../cells/{cell_id}/run` does the same for a saved Python code cell.
+
+Blocks on a page share variables, like a Jupyter notebook. The server keeps nothing between requests, so `history`
+carries the code of the blocks run before this one (oldest first); it runs first, unrecorded, so this code sees its
+variables. For a saved cell, the Python code cells above it on the page are used. (The iPad app is meant to run code
+on the device, keeping the variables there; the server is the fallback.) Errors in the user's code
 (including syntax errors, infinite loops and timeouts) come back in a normal 200 answer, in the trace's `error`
 field. The trace format is described at the top of `app/runner/tracer.py`.
 
